@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- feat(gc-v1): `DB::scan_keys` and `DB::batch_get_children`, with default implementations over `scan` and `batch_get_nodes`. The garbage collector's sweep now asks for keys only and its mark phase for child references only, so a backend that can serve those without loading objects can override them (#782, #783).
 - fix: a failed `Sp::downcast` no longer leaks a metadata reference count for its root, which kept the key out of reach of the garbage collector.
 - fix: `gc_weak_pointer` now keys the `sp_cache` lookup by the concrete type of the held value, so entries are removed when the last strong reference is dropped via an upcast `Sp<dyn Any + Send + Sync>`, fixing a weak-pointer leak
 - feat: expose `StorageBackend::get_root_count`, the exact per-key GC-root count including pending in-memory updates, so a reader can check after loading a state that a root still reaches it
