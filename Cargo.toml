@@ -72,13 +72,13 @@ midnight-serialize = { path = "serialize" }
 midnight-transient-crypto = { path = "transient-crypto" }
 # transient-crypto 2.x, used as `transient-crypto-old` to verify V2 contract
 # proofs, with the CRY-1 verifier-key fix (2.2.1).
-midnight-transient-crypto-v2 = { git = "https://github.com/shieldedtech/embargo-821-midnight-ledger.git", rev = "6bfbc7aef4cffddc926bad75fd0527ee42de8b2a", package = "midnight-transient-crypto" }
+midnight-transient-crypto-v2 = { git = "https://github.com/shieldedtech/embargo-2026-11-midnight-ledger.git", rev = "6bfbc7aef4cffddc926bad75fd0527ee42de8b2a", package = "midnight-transient-crypto" }
 
 # The patched transient-crypto 2.x comes from a git checkout, where its own
 # dependencies are path dependencies within that checkout. Point them back at
 # the crates transient-crypto 2.2.0 resolved to, so that it keeps sharing
 # base-crypto and serialize with this workspace.
-[patch."https://github.com/shieldedtech/embargo-821-midnight-ledger.git"]
+[patch."https://github.com/shieldedtech/embargo-2026-11-midnight-ledger.git"]
 midnight-base-crypto = { path = "base-crypto" }
 midnight-serialize = { path = "serialize" }
 midnight-base-crypto-derive = { version = "=1.1.0" }
