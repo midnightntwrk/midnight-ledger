@@ -360,6 +360,11 @@ impl<T: Zkir> Deserializable for ProverKey<T> {
 }
 
 /// A verifier key, used for checking proofs.
+///
+/// A key is parsed lazily, on first use. Parsing untrusted bytes relies on
+/// catching panics in the proof system, so a malformed key is rejected with an
+/// error only when the final binary is built with `panic = "unwind"` (Cargo's
+/// default). Under `panic = "abort"`, a malformed key aborts the process.
 #[derive(Debug, Storable)]
 #[storable(base)]
 pub struct VerifierKey(Arc<Mutex<InnerVerifierKey>>);
@@ -446,6 +451,11 @@ impl Deserializable for VerifierKey {
 /// cleanly but would panic during verification are rejected by checking
 /// their structure, as verification may run on other threads (e.g. rayon
 /// workers in batch verification), where a panic cannot be contained.
+///
+/// Catching a panic needs `panic = "unwind"`. That is decided by the profile
+/// of the final binary, not by this crate, so it cannot be enforced here; under
+/// `panic = "abort"` (e.g. this workspace's `wasm` profile), a key that panics
+/// while reading aborts the process instead of returning an error.
 fn parse_verifier_key(data: &[u8]) -> Result<MidnightVK, VerifyingError> {
     let (vk, unread) = std::panic::catch_unwind(|| {
         let mut slice = data;
