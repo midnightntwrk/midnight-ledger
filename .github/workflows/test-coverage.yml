@@ -56,6 +56,11 @@ jobs:
       - name: Configure cargo
         run: .github/scripts/configure-cargo.sh
 
+      - name: Allow fetching the embargo repository
+        run: .github/scripts/allow-embargo-git-fetch.sh
+        env:
+          EMBARGO_GIT_TOKEN: ${{ github.token }}
+
       - name: Download grcov
         run: |
           mkdir -p "${HOME}/.local/bin"
