@@ -123,7 +123,22 @@ fn inner_k_past_the_domain_bound_is_rejected() {
     let mut raw = header(ZkStdLibArch::default(), 2);
     raw.extend([3u8, 31]); // midnight-proofs verifier key version, inner `k`
     let err = assert_rejected(&raw);
-    assert_eq!(err, "malformed verifier key");
+    assert!(
+        err.starts_with("malformed verifier key: panicked while reading: ")
+            && !err.ends_with("<non-string panic payload>"),
+        "unexpected error: {err}"
+    );
+}
+
+#[test]
+fn truncated_key_reports_the_read_error() {
+    // The header alone: reading the midnight-proofs key after it hits EOF.
+    let err = assert_rejected(&header(ZkStdLibArch::default(), 2));
+    let prefix = "problem reading the verifier key: ";
+    assert!(
+        err.starts_with(prefix) && err.len() > prefix.len(),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -134,7 +149,11 @@ fn out_of_range_pow2range_columns_are_rejected() {
         ..ZkStdLibArch::default()
     };
     let err = assert_rejected(&header(arch, 4));
-    assert_eq!(err, "malformed verifier key");
+    assert!(
+        err.starts_with("malformed verifier key: panicked while reading: ")
+            && !err.ends_with("<non-string panic payload>"),
+        "unexpected error: {err}"
+    );
 }
 
 #[test]
@@ -143,7 +162,8 @@ fn zero_k_is_rejected() {
     // builds with overflow checks).
     let err = assert_rejected(&header(ZkStdLibArch::default(), 0));
     assert!(
-        err == "malformed verifier key" || err == "problem reading the verifier key",
+        err.starts_with("malformed verifier key: panicked while reading: ")
+            || err.starts_with("problem reading the verifier key: "),
         "unexpected error: {err}"
     );
 }

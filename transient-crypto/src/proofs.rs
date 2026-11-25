@@ -457,13 +457,21 @@ impl Deserializable for VerifierKey {
 /// `panic = "abort"` (e.g. this workspace's `wasm` profile), a key that panics
 /// while reading aborts the process instead of returning an error.
 fn parse_verifier_key(data: &[u8]) -> Result<MidnightVK, VerifyingError> {
+    // The message is part of the error's `Display`, not a source in its chain:
+    // callers such as the ledger's `InvalidProof` print it with `{}`, which
+    // shows only the outermost message.
     let (vk, unread) = std::panic::catch_unwind(|| {
         let mut slice = data;
         let vk = MidnightVK::read(&mut slice, SerdeFormat::Processed);
         (vk, slice.len())
     })
-    .map_err(|_| anyhow::anyhow!("malformed verifier key"))?;
-    let vk = vk.map_err(|_| anyhow::anyhow!("problem reading the verifier key"))?;
+    .map_err(|payload| {
+        anyhow::anyhow!(
+            "malformed verifier key: panicked while reading: {}",
+            panic_message(&*payload)
+        )
+    })?;
+    let vk = vk.map_err(|e| anyhow::anyhow!("problem reading the verifier key: {e}"))?;
     // Reject keys with unconsumed trailing bytes: two encodings must not map
     // to the same key, and the trailing bytes would otherwise survive in the
     // preserved-original serialization.
@@ -481,6 +489,16 @@ fn parse_verifier_key(data: &[u8]) -> Result<MidnightVK, VerifyingError> {
         ));
     }
     Ok(vk)
+}
+
+/// The message a panic was raised with, if it was raised with one (`panic!`
+/// with a literal yields a `&str`, with formatting a `String`).
+fn panic_message(payload: &(dyn Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic payload>")
 }
 
 #[derive(Clone)]
