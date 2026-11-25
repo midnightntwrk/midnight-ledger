@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## Version `3.1.1`
+
 - security: `VerifierKey` rejects malformed keys with an error instead of
   panicking. A key is parsed with its mutex released, so a failed parse can no
   longer poison it for every clone; panics raised by `midnight-proofs` or
