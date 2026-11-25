@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## Version `1.2.4`
+
+- security: decoding a storage graph (`Arena::deserialize_sp`) does work
+  linear in its size. `IrLoader` keeps each node it decodes, keyed by the hash
+  of its wire encoding, instead of looking repeat references up in the arena's
+  `Sp` cache, which keys values by their canonical encoding and so missed for
+  nodes not in normal form, re-decoding shared subgraphs once per reference.
+  A by-reference node whose re-encoding differs from its wire encoding is now
+  rejected as soon as it is decoded.
 - fix: a failed `Sp::downcast` no longer leaks a metadata reference count for its root, which kept the key out of reach of the garbage collector.
 
 ## Version `1.2.3`
