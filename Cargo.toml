@@ -70,6 +70,9 @@ midnight-serialize = { path = "serialize" }
 # midnight-zkir v3 asks crates.io for transient-crypto ^3.0.0; resolve it to
 # the in-tree copy so both share one set of types.
 midnight-transient-crypto = { path = "transient-crypto" }
+# transient-crypto 2.x, used as `transient-crypto-old` to verify V2 contract
+# proofs, with the CRY-1 verifier-key fix (2.2.1).
+midnight-transient-crypto-v2 = { git = "https://github.com/shieldedtech/embargo-2026-11-midnight-ledger.git", tag = "transient-crypto-2.2.1-rc.0", package = "midnight-transient-crypto" }
 
 [workspace.metadata.spellcheck]
 config = ".spellcheck/cargo-spellcheck.toml"
