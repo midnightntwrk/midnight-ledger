@@ -301,6 +301,9 @@ fn payload_vk_id(s: &mut Section) {
         "bytes": "%payload_canonical",
         "outputs": ["%payload_canonical_lo", "%payload_canonical_hi"],
     }));
+    for half in ["hi", "lo"] {
+        s.op(json!({"op": "constrain_eq", "a": format!("%payload_{half}"), "b": format!("%payload_canonical_{half}")}));
+    }
 }
 
 /// The guarded circuit's section: the type's descriptor, the guard's
