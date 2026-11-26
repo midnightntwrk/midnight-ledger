@@ -681,6 +681,7 @@ where
                             })?;
                     }
                     stx.effects_check()?;
+                    stx.mint_check()?;
                     stx.sequencing_check()?;
                     stx.pedersen_check()
                 })?;
@@ -867,8 +868,10 @@ impl<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D>, D: DB> StandardTransa
                     .chain(call.fallible_transcript.iter().map(|t| (*segment, t)));
 
                 for (segment, transcript) in transcripts {
-                    for (pre_token, val) in transcript.effects.shielded_mints.clone() {
-                        let tt = call.address.custom_shielded_token_type(pre_token);
+                    for (mint_key, val) in transcript.effects.shielded_mints.clone() {
+                        let tt = call
+                            .address
+                            .custom_shielded_token_type(mint_key.domain_sep(), mint_key.rule());
                         update_balance(
                             &mut res,
                             TokenType::Shielded(tt),
@@ -1502,6 +1505,11 @@ impl<
         };
 
         Ok(())
+    }
+
+    /// Refuses any shielded mint whose descriptor the ledger does not define.
+    fn mint_check(&self) -> Result<(), MalformedTransaction<D>> {
+        crate::custom_spend::CallRules::of(self).check_mints()
     }
 
     #[allow(clippy::type_complexity)]
@@ -2623,6 +2631,7 @@ mod disjoint_tests {
             value_commitment: Default::default(),
             contract_address: None,
             merkle_tree_root: Default::default(),
+            named_output: None,
             proof: Arc::new(()),
         }
     }
@@ -2656,6 +2665,7 @@ mod disjoint_tests {
                 },
                 contract_address: None,
                 ciphertext: None,
+                named_output: None,
                 proof_input: Arc::new(()),
                 proof_output: Arc::new(()),
             });

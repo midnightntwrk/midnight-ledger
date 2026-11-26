@@ -18,6 +18,7 @@ use crate::dust::DUST_SPEND_PROOF_SIZE;
 use crate::dust::DustActionsSigningEnvelope;
 use crate::dust::{DustActions, DustParameters, DustState, INITIAL_DUST_PARAMETERS};
 use crate::error::FeeCalculationError;
+use crate::error::GenesisShieldedTypeError;
 use crate::error::InvariantViolation;
 use crate::error::MalformedTransaction;
 use crate::utils::OptionEnvelope;
@@ -37,6 +38,7 @@ use coin_structure::coin::PublicAddress;
 use coin_structure::coin::UserAddress;
 use coin_structure::coin::{Commitment, Nonce, ShieldedTokenType, TokenType, UnshieldedTokenType};
 use coin_structure::contract::ContractAddress;
+use coin_structure::custom_spend::ShieldedTokenPreimage;
 use derive_where::derive_where;
 use fake::Dummy;
 use introspection_derive::Introspection;
@@ -232,7 +234,7 @@ impl<D: DB> PedersenDowngradeable<D> for Pedersen {
 // additional variant; deferred.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Storable)]
 #[storable(base)]
-#[tag = "proof-preimage-versioned[v2]"]
+#[tag = "proof-preimage-versioned[v3]"]
 #[non_exhaustive]
 pub enum ProofPreimageVersioned {
     V2(std::sync::Arc<ProofPreimage>),
@@ -275,7 +277,7 @@ impl Deserializable for ProofPreimageVersioned {
 
 impl Tagged for ProofPreimageVersioned {
     fn tag() -> std::borrow::Cow<'static, str> {
-        "proof-preimage-versioned[v2]".into()
+        "proof-preimage-versioned[v3]".into()
     }
     fn tag_unique_factor() -> String {
         format!("[[],{}]", ProofPreimage::tag())
@@ -432,6 +434,7 @@ pub trait ProofKind<D: DB>: Ord + Storable<D> + Serializable + Deserializable + 
         + Hash
         + Storable<D>
         + Tagged
+        + zswap::SpendProof
         + Into<Self::Proof>;
     fn zswap_well_formed(
         offer: &zswap::Offer<Self::LatestProof, D>,
@@ -747,11 +750,12 @@ impl<D: DB> ProofKind<D> for () {
             .map(|o| (**o).clone())
             .chain(stx.fallible_coins.values())
             .collect();
-        let zswap_inputs = count_sum(
-            offers
-                .iter()
-                .flat_map(|o| [o.inputs.len(), o.transient.len()]),
-        );
+        let (plain_inputs, guarded_inputs) = offers
+            .iter()
+            .map(|o| o.spend_counts())
+            .fold((0usize, 0usize), |(p, g), (dp, dg)| {
+                (p.saturating_add(dp), g.saturating_add(dg))
+            });
         let zswap_outputs = count_sum(
             offers
                 .iter()
@@ -760,7 +764,8 @@ impl<D: DB> ProofKind<D> for () {
         count_sum([
             tx.serialized_size(),
             calls.saturating_mul(PROOF_SIZE),
-            zswap_inputs.saturating_mul(zswap::INPUT_PROOF_SIZE),
+            plain_inputs.saturating_mul(zswap::PLAIN_INPUT_PROOF_SIZE),
+            guarded_inputs.saturating_mul(zswap::GUARDED_INPUT_PROOF_SIZE),
             zswap_outputs.saturating_mul(zswap::OUTPUT_PROOF_SIZE),
             dust_spends.saturating_mul(DUST_SPEND_PROOF_SIZE),
         ])
@@ -1011,7 +1016,7 @@ pub type ErasedIntent<D> = Intent<(), (), Pedersen, D>;
 #[derive(Storable, Envelope)]
 #[envelope(InnerIntentSigningEnvelope<S, P, B, D>)]
 #[envelope(InnerIntentPedersenEnvelope<S, P, B, D>)]
-#[tag = "intent[v10]"]
+#[tag = "intent[v11]"]
 #[derive_where(Clone, PartialEq, Eq; S, B, P)]
 #[storable(db = D)]
 pub struct Intent<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D> + Clone, D: DB> {
@@ -1025,7 +1030,7 @@ pub struct Intent<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D> + Clone, 
 tag_enforcement_test!(Intent<(), (), Pedersen, InMemoryDB>);
 
 #[derive(Serializable)]
-#[tag = "inner-intent-signing-envelope[v10]"]
+#[tag = "inner-intent-signing-envelope[v11]"]
 #[phantom(D)]
 // Note: This signing envelope is *not* just the erased intent in order to not count the number of
 // signatures in unshielded offers. For this same reason, no wrapper is required for contract
@@ -1041,7 +1046,7 @@ pub struct InnerIntentSigningEnvelope<S: SignatureKind<D>, P: ProofKind<D>, B: S
 tag_enforcement_test!(InnerIntentSigningEnvelope<(), (), Pedersen, InMemoryDB>);
 
 #[derive(Serializable)]
-#[tag = "intent-signing-envelope[v10]"]
+#[tag = "intent-signing-envelope[v11]"]
 #[phantom(D)]
 pub struct IntentSigningEnvelope<D: DB> {
     pub segment: u16,
@@ -1050,7 +1055,7 @@ pub struct IntentSigningEnvelope<D: DB> {
 tag_enforcement_test!(IntentSigningEnvelope<InMemoryDB>);
 
 #[derive(Serializable)]
-#[tag = "inner-intent-pedersen-challenge-envelope[v10]"]
+#[tag = "inner-intent-pedersen-challenge-envelope[v11]"]
 #[phantom(D)]
 // Note: The pedersen envelope differs from the signing envelope in that it *fully* erases the
 // binding commitment. Otherwise, it follows the same rules as the signing envelope, and should only
@@ -1073,7 +1078,7 @@ struct InnerIntentPedersenEnvelope<
 tag_enforcement_test!(InnerIntentPedersenEnvelope<(), (), Pedersen, InMemoryDB>);
 
 #[derive(Serializable)]
-#[tag = "intent-pedersen-challenge-envelope[v10]"]
+#[tag = "intent-pedersen-challenge-envelope[v11]"]
 #[phantom(D)]
 struct IntentPedersenEnvelope<D: DB> {
     segment: u16,
@@ -1270,6 +1275,12 @@ impl TransactionCostModel {
             + self.runtime_cost_model.proof_verify_coeff_size * size;
         RunningCost::compute(time)
     }
+    /// Verifying a guarded spend: its proof, and its accumulator's pairing
+    /// check, priced as a second proof's constant cost.
+    pub(crate) fn guarded_spend_verify(&self) -> RunningCost {
+        self.proof_verify(zswap::GUARDED_INPUT_PIS)
+            + RunningCost::compute(self.runtime_cost_model.proof_verify_constant)
+    }
     pub(crate) fn map_insert(&self, log_size: usize, overwrite: bool) -> RunningCost {
         let layers = log_size.div_ceil(4);
         self.cell_write(PERSISTENT_HASH_BYTES as u64 * 16, true) * layers as u64
@@ -1364,7 +1375,16 @@ fn effect_set_sizes<D: DB>(eff: &Effects<D>) -> [(usize, usize); 9] {
             eff.claimed_contract_calls.size(),
             PERSISTENT_HASH_BYTES * 2 + FR_BYTES + 8,
         ),
-        (eff.shielded_mints.size(), PERSISTENT_HASH_BYTES),
+        (
+            eff.shielded_mints.size(),
+            // Mint keys are variable-length (domain separator plus spend
+            // rule); charge for the largest key present.
+            eff.shielded_mints
+                .iter()
+                .map(|kv| Serializable::serialized_size(&*kv.0))
+                .max()
+                .unwrap_or(PERSISTENT_HASH_BYTES),
+        ),
         (eff.unshielded_mints.size(), PERSISTENT_HASH_BYTES),
         (eff.unshielded_inputs.size(), PERSISTENT_HASH_BYTES + 1),
         (eff.unshielded_outputs.size(), PERSISTENT_HASH_BYTES + 1),
@@ -1522,7 +1542,7 @@ pub const INITIAL_PARAMETERS: LedgerParameters = LedgerParameters {
 #[derive(Storable)]
 #[storable(db = D)]
 #[derive_where(Clone; S, B, P)]
-#[tag = "transaction[v13]"]
+#[tag = "transaction[v14]"]
 // TODO: Getting `Box` to serialize is a pain right now. Revisit later.
 #[allow(clippy::large_enum_variant)]
 pub enum Transaction<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D>, D: DB> {
@@ -1806,7 +1826,7 @@ pub const GUARANTEED_SEGMENT: Segment = 0;
 #[derive(Storable)]
 #[storable(db = D)]
 #[derive_where(Clone, Debug; S, P, B)]
-#[tag = "standard-transaction[v13]"]
+#[tag = "standard-transaction[v14]"]
 pub struct StandardTransaction<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D>, D: DB> {
     pub network_id: String,
     pub intents: HashMap<Segment, Intent<S, P, B, D>, D>,
@@ -2048,7 +2068,7 @@ impl<S: SignatureKind<D>, D: DB> Debug for ClaimRewardsTransaction<S, D> {
 }
 
 pub(crate) const MIN_PROOF_SIZE: usize = DUST_SPEND_PROOF_SIZE;
-pub(crate) const PROOF_SIZE: usize = zswap::INPUT_PROOF_SIZE;
+pub(crate) const PROOF_SIZE: usize = zswap::PLAIN_INPUT_PROOF_SIZE;
 // Retrieved from zswap key size. Unfortunately varies with circuits, this
 // should be an upper bound.
 pub(crate) const VERIFIER_KEY_SIZE: usize = 2875;
@@ -2115,7 +2135,7 @@ impl Monoid for SegmentCosts {
 impl<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D>, D: DB> StandardTransaction<S, P, B, D> {
     /// Sums `own` per intent and `action` per contract action over every path,
     /// computing each distinct intent and action once.
-    fn fold_intents<R: Monoid + Clone>(
+    pub(crate) fn fold_intents<R: Monoid + Clone>(
         &self,
         memo: &mut DagMemo<R, D>,
         mut own: impl FnMut(&Intent<S, P, B, D>) -> R,
@@ -2450,17 +2470,19 @@ where
                     .map(|o| (**o).clone())
                     .chain(stx.fallible_coins.values())
                     .collect::<Vec<_>>();
-                let zswap_inputs = count_sum(
-                    offers
-                        .iter()
-                        .flat_map(|offer| [offer.inputs.len(), offer.transient.len()]),
-                );
+                let (plain_inputs, guarded_inputs) = offers
+                    .iter()
+                    .map(|offer| offer.spend_counts())
+                    .fold((0usize, 0usize), |(p, g), (dp, dg)| {
+                        (p.saturating_add(dp), g.saturating_add(dg))
+                    });
                 let zswap_outputs = count_sum(
                     offers
                         .iter()
                         .flat_map(|offer| [offer.outputs.len(), offer.transient.len()]),
                 );
-                cost += model.proof_verify(zswap::INPUT_PIS) * zswap_inputs;
+                cost += model.proof_verify(zswap::PLAIN_INPUT_PIS) * plain_inputs;
+                cost += model.guarded_spend_verify() * guarded_inputs;
                 cost += model.proof_verify(zswap::OUTPUT_PIS) * zswap_outputs;
                 // Filled inside the memo, so each distinct call is collected once.
                 cost += stx
@@ -2994,7 +3016,7 @@ impl rand::distributions::Distribution<ContractCall<(), InMemoryDB>>
 #[derive(Storable)]
 #[derive_where(Clone, PartialEq, Eq; P)]
 #[storable(db = D)]
-#[tag = "contract-call[v3]"]
+#[tag = "contract-call[v4]"]
 pub struct ContractCall<P: ProofKind<D>, D: DB> {
     pub address: ContractAddress,
     pub entry_point: EntryPointBuf,
@@ -3447,7 +3469,7 @@ impl<D: DB> MaintenanceUpdate<D> {
 
 #[derive(Storable)]
 #[storable(db = D)]
-#[tag = "contract-action[v10]"]
+#[tag = "contract-action[v11]"]
 #[derive_where(Clone, PartialEq, Eq; P)]
 pub enum ContractAction<P: ProofKind<D>, D: DB> {
     Call(#[storable(child)] Sp<ContractCall<P, D>, D>),
@@ -3757,7 +3779,7 @@ impl<D: DB> Default for UtxoState<D> {
 #[derive(Storable)]
 #[derive_where(Clone, Debug, PartialEq, Eq)]
 #[storable(db = D)]
-#[tag = "ledger-state[v19]"]
+#[tag = "ledger-state[v20]"]
 #[must_use]
 pub struct LedgerState<D: DB> {
     pub network_id: String,
@@ -3831,6 +3853,37 @@ impl<D: DB> LedgerState<D> {
         };
         result.check_night_balance_invariant()?;
         Ok(result)
+    }
+
+    /// Records the shielded types a genesis state mints, from the preimages
+    /// genesis publishes for them: every guarded one joins the guarded
+    /// types, as a contract mint's would, so no public balance takes it.
+    ///
+    /// A genesis state minting shielded coins must call this with the
+    /// preimage of every type it mints. Genesis mints under the all-zero
+    /// contract address, and only rules the ledger defines.
+    pub fn with_genesis_shielded_types<'a>(
+        &self,
+        preimages: impl IntoIterator<Item = &'a ShieldedTokenPreimage>,
+    ) -> Result<Self, GenesisShieldedTypeError> {
+        let mut zswap = (*self.zswap).clone();
+        for preimage in preimages {
+            if preimage.contract_address != ContractAddress::GENESIS {
+                return Err(GenesisShieldedTypeError::NotGenesisAddress(
+                    preimage.contract_address,
+                ));
+            }
+            if !preimage.rule.is_defined() {
+                return Err(GenesisShieldedTypeError::UndefinedSpendRule(preimage.rule));
+            }
+            if preimage.rule.descriptor().is_some() {
+                zswap = zswap.add_guarded_type(preimage.token_type());
+            }
+        }
+        Ok(LedgerState {
+            zswap: Sp::new(zswap),
+            ..self.clone()
+        })
     }
 
     pub fn state_hash(&self) -> ArenaHash<D::Hasher> {
@@ -3916,6 +3969,45 @@ pub(crate) mod tests {
         params.limits.block_limits.read_time = CostDuration::from_picoseconds(1);
         params.dust.night_dust_ratio = 3 * (SPECKS_PER_DUST / STARS_PER_NIGHT) as u64 / 4;
         assert!(params.min_claimable_rewards() > u64::MAX as u128);
+    }
+
+    #[test]
+    fn genesis_records_its_guarded_types() {
+        use coin_structure::custom_spend::{Descriptor, SpendRule};
+        let state = LedgerState::<InMemoryDB>::new("local-test");
+        let guarded = ShieldedTokenPreimage::genesis(
+            HashOutput([1u8; 32]),
+            SpendRule::guard(HashOutput([2u8; 32])),
+        );
+        let unguarded = ShieldedTokenPreimage::genesis(HashOutput([1u8; 32]), SpendRule::Empty);
+        let state = state
+            .with_genesis_shielded_types([&guarded, &unguarded])
+            .expect("genesis types under the genesis address");
+        assert!(state.zswap.is_guarded_type(&guarded.token_type()));
+        assert!(!state.zswap.is_guarded_type(&unguarded.token_type()));
+
+        let contract = ShieldedTokenPreimage {
+            contract_address: ContractAddress(HashOutput([3u8; 32])),
+            ..guarded
+        };
+        assert_eq!(
+            state.with_genesis_shielded_types([&contract]).err(),
+            Some(GenesisShieldedTypeError::NotGenesisAddress(
+                contract.contract_address
+            ))
+        );
+        let undefined = ShieldedTokenPreimage {
+            rule: SpendRule::Descriptor(Descriptor {
+                mode: Descriptor::MODE_CONTRACT_CALL,
+                version: 1,
+                payload: HashOutput([2u8; 32]),
+            }),
+            ..guarded
+        };
+        assert_eq!(
+            state.with_genesis_shielded_types([&undefined]).err(),
+            Some(GenesisShieldedTypeError::UndefinedSpendRule(undefined.rule))
+        );
     }
 
     #[test]

@@ -73,7 +73,7 @@ fn old_fr(f: Fr) -> transient_crypto_2::curve::Fr {
 }
 
 fn old_preimage(p: &ProofPreimage) -> io::Result<old::ProofPreimage> {
-    if !p.inner_proofs.is_empty() {
+    if !p.inner_proofs.is_empty() || !p.inner_vks.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "a preimage with inner proofs cannot be proven by the legacy pipeline",

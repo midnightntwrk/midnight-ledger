@@ -18,6 +18,7 @@
   `ParamsProver::read` reads.
 - feat: a `proof_verify_accumulator` benchmark for the per-accumulator cost of
   `VerifierKey::verify`.
+- feat: `encryption::PublicKey::point`, the public key's group element.
 
 ## Version `3.1.0`
 

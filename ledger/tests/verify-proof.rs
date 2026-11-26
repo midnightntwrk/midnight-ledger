@@ -42,7 +42,6 @@ use onchain_runtime::state::{ContractOperation, ContractState, StateValue};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serialize::{Serializable, Tagged};
-use sha2::Digest;
 use std::borrow::Cow;
 use std::collections::HashMap as StdHashMap;
 use storage::db::InMemoryDB;
@@ -52,6 +51,8 @@ use transient_crypto::proofs::{
     InnerProofWitness, KeyLocation, ProvingKeyMaterial, VerifierKey, Zkir,
 };
 use zkir_v4::IrSource;
+use zkir_v4::ir::Operand;
+use zkir_v4::ir_instructions::unbound_vk::fixed_vk_id;
 
 const OUTER_KEY: &str = "verify-proof-outer";
 
@@ -87,7 +88,7 @@ fn outer_ir(vk_blob: Vec<u8>, instance_len: usize) -> IrSource {
                {witnesses},
                {{ "op": "inner_proof", "guard": "0x01", "output": "%p" }},
                {{ "op": "prepare_verification", "guard": "0x01",
-                  "vk_hash": "0x{vk_hash}",
+                  "vk": {{ "fixed": {vk_id} }},
                   "instance": [{names}], "proof": "%p", "output": "%acc" }},
                {{ "op": "verify_accumulator", "input": "%acc" }},
                {{ "op": "impact", "guard": "0x01", "inputs": ["0x00"] }}
@@ -95,7 +96,10 @@ fn outer_ir(vk_blob: Vec<u8>, instance_len: usize) -> IrSource {
         }}"#,
         witnesses = witnesses.join(",\n               "),
         names = names.join(", "),
-        vk_hash = hex::encode(sha2::Sha256::digest(&vk_blob)),
+        vk_id = serde_json::to_string(&Operand::Immediate(
+            fixed_vk_id(&vk_blob).expect("inner verifying key must parse")
+        ))
+        .expect("operand serializes"),
     );
     let mut ir = IrSource::load(ir_json.as_bytes()).expect("outer IR must parse");
     ir.inner_vks = vec![vk_blob];

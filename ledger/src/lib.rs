@@ -23,6 +23,7 @@ extern crate transient_crypto as transient_crypto_4;
 
 pub mod annotation;
 pub mod construct;
+mod custom_spend;
 pub mod dust;
 pub mod error;
 pub mod events;

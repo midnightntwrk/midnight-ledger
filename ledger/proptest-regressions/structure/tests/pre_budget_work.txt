@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 6c97137a9884ec92618cca1a73a12dfc47116cb4b669d4bed5e85fab058301f4 # shrinks to r = Recipe { seed: 0, intents: [([], [], [], [])], shared: None }, s = Sharing { actions: 0, unshielded_inputs: 0, registrations: 0, zswap_inputs: 2, pushed_depth: 0 }, repeats = false

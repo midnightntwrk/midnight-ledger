@@ -613,6 +613,7 @@ impl<D: DB> ContractCallExt<D> for ProofPreimage {
             public_transcript_inputs,
             public_transcript_outputs,
             inner_proofs: call.inner_proofs.clone(),
+            inner_vks: vec![],
             binding_input,
             communications_commitment: Some((
                 communication_commitment,

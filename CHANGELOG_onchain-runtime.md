@@ -1,5 +1,11 @@
 # `midnight-onchain-runtime` Changelog
 
+## Unreleased
+
+- breaking: `ShieldedMintKey` takes a `SpendRule` (`spend-rule[v1]`), as `contract-effects-shielded-mint-key[v1]`;
+  its field-aligned form is the domain separator then the rule's `[mode, version, payload]`.
+  `Effects` and `Transcript` move to their next tag versions.
+
 ## Version `5.0.0`
 
 - breaking: pull in breaking transient-crypto changes. `ContractOperation`

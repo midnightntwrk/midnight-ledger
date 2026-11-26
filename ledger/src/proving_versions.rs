@@ -50,11 +50,12 @@ fn v3_preimage(p: &ProofPreimage) -> io::Result<v3::ProofPreimage> {
         public_transcript_inputs,
         public_transcript_outputs,
         inner_proofs,
+        inner_vks,
         binding_input,
         communications_commitment,
         key_location,
     } = p;
-    if !inner_proofs.is_empty() {
+    if !inner_proofs.is_empty() || !inner_vks.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "a preimage with inner proofs cannot be proven for a ZKIR version before 4",
@@ -136,6 +137,9 @@ pub fn check(
     preimage: &ProofPreimage,
     ir_source: &[u8],
 ) -> Result<Vec<Option<usize>>, ProvingError> {
+    if zswap::spend_ir::spend_location(&preimage.key_location).is_some() {
+        return zswap::spend_ir::check_spend(preimage);
+    }
     match load(ir_source)? {
         Ir::V2(ir) => v3_preimage(preimage)?.check(&ir),
         Ir::V3(ir) => v3_preimage(preimage)?.check(&ir),
@@ -150,6 +154,11 @@ pub async fn prove(
     rng: impl CryptoRng + SplittableRng,
     params: &impl ParamsProverProvider,
 ) -> Result<Proof, ProvingError> {
+    // The spend circuits' prover keys are derived in-process, from the
+    // circuits zswap builds.
+    if zswap::spend_ir::spend_location(&preimage.key_location).is_some() {
+        return Ok(zswap::spend_ir::prove_spend(rng, params, preimage).await?.0);
+    }
     let resolver = Keys(keys);
     let proof = match load(&keys.ir_source)? {
         Ir::V2(_) => {
@@ -210,11 +219,11 @@ impl<R: Rng + CryptoRng + SplittableRng, S: Resolver, P: ParamsProverProvider> P
         preimage: &ProofPreimage,
         overwrite_binding_input: Option<Fr>,
     ) -> Result<Proof, anyhow::Error> {
-        let keys = self.keys(preimage).await?;
         let mut preimage = preimage.clone();
         if let Some(binding_input) = overwrite_binding_input {
             preimage.binding_input = binding_input;
         }
+        let keys = self.keys(&preimage).await?;
         prove(&preimage, &keys, self.rng, self.params).await
     }
 

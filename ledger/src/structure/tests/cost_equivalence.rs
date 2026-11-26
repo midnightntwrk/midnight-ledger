@@ -53,15 +53,16 @@ fn old_validation_cost(tx: &Tx, model: &TransactionCostModel) -> SyntheticCost {
                 .map(|o| (**o).clone())
                 .chain(stx.fallible_coins.values())
                 .collect::<Vec<_>>();
-            let zswap_inputs = offers
+            let (plain_inputs, guarded_inputs) = offers
                 .iter()
-                .map(|offer| offer.inputs.len() + offer.transient.len())
-                .sum::<usize>();
+                .map(|offer| offer.spend_counts())
+                .fold((0, 0), |(p, g), (dp, dg)| (p + dp, g + dg));
             let zswap_outputs = offers
                 .iter()
                 .map(|offer| offer.outputs.len() + offer.transient.len())
                 .sum::<usize>();
-            cost += model.proof_verify(zswap::INPUT_PIS) * zswap_inputs;
+            cost += model.proof_verify(zswap::PLAIN_INPUT_PIS) * plain_inputs;
+            cost += model.guarded_spend_verify() * guarded_inputs;
             cost += model.proof_verify(zswap::OUTPUT_PIS) * zswap_outputs;
             for intent in stx.intents.values() {
                 // Binding commitment check
@@ -404,17 +405,20 @@ fn old_estimated_tx_size(tx: &Tx) -> usize {
                 .unwrap_or(0)
         })
         .sum::<usize>();
-    let (zswap_inputs, zswap_outputs) = if let Transaction::Standard(stx) = tx {
-        let transients = stx.transients().count();
-        (
-            stx.inputs().count() + transients,
-            stx.outputs().count() + transients,
-        )
+    let (plain_inputs, guarded_inputs, zswap_outputs) = if let Transaction::Standard(stx) = tx {
+        let (plain, guarded) = stx
+            .guaranteed_coins
+            .iter()
+            .map(|o| o.spend_counts())
+            .chain(stx.fallible_coins.iter().map(|o| o.1.spend_counts()))
+            .fold((0, 0), |(p, g), (dp, dg)| (p + dp, g + dg));
+        (plain, guarded, stx.outputs().count() + stx.transients().count())
     } else {
-        (0, 0)
+        (0, 0, 0)
     };
     size + calls * PROOF_SIZE
-        + zswap_inputs * zswap::INPUT_PROOF_SIZE
+        + plain_inputs * zswap::PLAIN_INPUT_PROOF_SIZE
+        + guarded_inputs * zswap::GUARDED_INPUT_PROOF_SIZE
         + zswap_outputs * zswap::OUTPUT_PROOF_SIZE
         + dust_spends * DUST_SPEND_PROOF_SIZE
 }

@@ -2012,6 +2012,7 @@ impl<D: DB> DustLocalState<D> {
             public_transcript_inputs,
             public_transcript_outputs,
             inner_proofs: vec![],
+            inner_vks: vec![],
             binding_input: Default::default(),
             communications_commitment: None,
             private_transcript: vec![(v_new - v_fee).into()],

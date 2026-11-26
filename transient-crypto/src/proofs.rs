@@ -71,6 +71,19 @@ pub trait ParamsProverProvider {
 /// The hash used during proof transcript processing
 pub type TranscriptHash = blake2b_simd::State;
 
+/// The hash used for the transcript of a proof that another circuit verifies.
+pub type CircuitTranscriptHash = midnight_circuits::hash::poseidon::PoseidonState<outer::Scalar>;
+
+/// The verifier a proof is made for, which fixes its transcript.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProofTarget {
+    /// A node verifies the proof, over a [`TranscriptHash`] transcript.
+    Node,
+    /// A circuit verifies the proof, over a [`CircuitTranscriptHash`]
+    /// transcript.
+    Circuit,
+}
+
 impl ParamsProverProvider for base_crypto::data_provider::MidnightDataProvider {
     async fn get_params(&self, k: u8) -> io::Result<ParamsProver> {
         let name = Self::name_k(k);
@@ -211,6 +224,11 @@ pub trait Zkir: Any + Send + Sync + Debug + Sized {
 
     /// Returns the k value for this circuit
     fn k(&self) -> u8;
+
+    /// Returns the verifier this circuit's proofs are made for.
+    fn target(&self) -> ProofTarget {
+        ProofTarget::Node
+    }
 
     /// Performs key generation on this circuit, outputting the verifier key
     async fn keygen_vk(
@@ -884,6 +902,37 @@ impl VerifierKey {
         proof: &Proof,
         statement: F,
     ) -> Result<(), VerifyingError> {
+        self.verify_for(ProofTarget::Node, params, proof, statement)
+    }
+
+    /// Checks a proof made for `target` against a statement.
+    ///
+    /// A proof made for a circuit carries no accumulators, as the circuit that
+    /// verifies it cannot run their pairing checks.
+    pub fn verify_for<F: Iterator<Item = Fr>>(
+        &self,
+        target: ProofTarget,
+        params: &ParamsVerifier,
+        proof: &Proof,
+        statement: F,
+    ) -> Result<(), VerifyingError> {
+        if target == ProofTarget::Circuit {
+            if self.accumulators != 0 || !proof.accumulators.is_empty() {
+                return Err(anyhow::anyhow!(
+                    "a proof made for a circuit carries no accumulators"
+                ));
+            }
+            let vk = self.force_init()?;
+            let pi: Vec<outer::Scalar> = statement.map(|f| f.0).collect();
+            return midnight_zk_stdlib::verify::<DummyRelation, CircuitTranscriptHash, KZG>(
+                &params.0,
+                &vk,
+                &pi,
+                None,
+                &proof.bytes,
+            )
+            .map_err(|_| anyhow::anyhow!("Invalid proof made for a circuit"));
+        }
         self.check_accumulator_count(proof)?;
         let vk = self.force_init()?;
 
@@ -1091,6 +1140,39 @@ pub enum InnerProofWitness {
 }
 tag_enforcement_test!(InnerProofWitness);
 
+/// The verifying key of a proof the circuit being proven verifies, supplied as
+/// a witness.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serializable,
+    Hash,
+    Storable,
+    Zeroize,
+    ZeroizeOnDrop,
+)]
+#[storable(base)]
+#[tag = "inner-vk-witness"]
+#[cfg_attr(feature = "proptest", derive(Arbitrary))]
+pub enum InnerVkWitness {
+    /// No key, for a verification the circuit does not carry out.
+    Absent,
+    /// The raw bytes of a [`VerifierKey`], as [`VerifierKey::original_bytes`]
+    /// returns them.
+    Direct(Vec<u8>),
+}
+tag_enforcement_test!(InnerVkWitness);
+
+impl From<&VerifierKey> for InnerVkWitness {
+    fn from(vk: &VerifierKey) -> Self {
+        InnerVkWitness::Direct(vk.original_bytes())
+    }
+}
+
 /// Everything necessary to produce a proof.
 #[derive(
     Clone,
@@ -1106,7 +1188,7 @@ tag_enforcement_test!(InnerProofWitness);
     ZeroizeOnDrop,
 )]
 #[storable(base)]
-#[tag = "proof-preimage[v2]"]
+#[tag = "proof-preimage[v3]"]
 #[cfg_attr(feature = "proptest", derive(Arbitrary))]
 pub struct ProofPreimage {
     /// The inputs to be directly handed to the IR.
@@ -1120,6 +1202,9 @@ pub struct ProofPreimage {
     /// Proofs the circuit verifies, supplied as witnesses. How the circuit
     /// consumes them is up to the IR.
     pub inner_proofs: Vec<InnerProofWitness>,
+    /// The verifying keys of the proofs the circuit verifies under keys it
+    /// takes as witnesses. How the circuit consumes them is up to the IR.
+    pub inner_vks: Vec<InnerVkWitness>,
     /// An arbitrary input to be bound to in the proof.
     pub binding_input: Fr,
     /// The communications commitment that will be checked, and its randomness.
@@ -1160,7 +1245,8 @@ impl ProofPreimage {
         let (proof, pis, pi_skips) = ir.prove(rng, params, prover_key, self).await?;
         debug!("proof created; verifying to make sure");
         let k = verifier_key.force_init()?.k();
-        if let Err(e) = verifier_key.verify(
+        if let Err(e) = verifier_key.verify_for(
+            ir.target(),
             &params.get_params(k).await?.as_verifier(),
             &proof,
             pis.iter().copied(),

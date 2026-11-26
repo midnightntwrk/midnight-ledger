@@ -37,11 +37,15 @@ pub(crate) fn ciphertext_to_field(c: &CoinCiphertext) -> transient_crypto::curve
 
 pub(crate) mod compact_slots;
 mod construct;
+pub use construct::{GUARD_ARGS_LEN, guard_args};
 pub mod error;
 pub mod keys;
 pub mod ledger;
 pub mod local;
 pub mod prove;
+pub mod spend_ir;
+#[cfg(all(test, feature = "proving", feature = "proof-verifying"))]
+mod spend_v4_tests;
 mod structure;
 pub mod verify;
 

@@ -200,7 +200,7 @@ fn mock_dust_actions<D: DB>(
 }
 
 fn mock_zswap_offer<D: DB>(tx_shape: &TransactionShape) -> Option<Sp<ZswapOffer<Proof, D>, D>> {
-    let input_proof = Arc::new(Proof::from_bytes(vec![0; zswap::INPUT_PROOF_SIZE]));
+    let input_proof = Arc::new(Proof::from_bytes(vec![0; zswap::PLAIN_INPUT_PROOF_SIZE]));
     let output_proof = Arc::new(Proof::from_bytes(vec![0; zswap::OUTPUT_PROOF_SIZE]));
     let inputs = (0..tx_shape.zswap_inputs)
         .map(|i| ZswapInput {
@@ -208,6 +208,7 @@ fn mock_zswap_offer<D: DB>(tx_shape: &TransactionShape) -> Option<Sp<ZswapOffer<
             value_commitment: Pedersen::default(),
             contract_address: None,
             merkle_tree_root: Default::default(),
+            named_output: None,
             proof: input_proof.clone(),
         })
         .collect::<Vec<_>>();
@@ -228,6 +229,7 @@ fn mock_zswap_offer<D: DB>(tx_shape: &TransactionShape) -> Option<Sp<ZswapOffer<
             value_commitment_output: Pedersen::default(),
             contract_address: None,
             ciphertext: None,
+            named_output: None,
             proof_input: input_proof.clone(),
             proof_output: output_proof.clone(),
         })

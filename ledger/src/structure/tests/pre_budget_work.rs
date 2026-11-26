@@ -117,6 +117,7 @@ fn with_sharing(tx: Tx, s: &Sharing) -> Tx {
             value_commitment: Default::default(),
             contract_address: None,
             merkle_tree_root: Default::default(),
+            named_output: None,
             proof: std::sync::Arc::new(()),
         };
         stx.guaranteed_coins = Some(Sp::new(zswap::Offer {

@@ -98,7 +98,15 @@ pub(crate) fn transaction(r: &Recipe) -> Tx {
                         },
                         effects: Effects {
                             shielded_mints: (0..rng.gen_range(0..4u8))
-                                .fold(HashMap::new(), |m, i| m.insert(HashOutput([i; 32]), 1)),
+                                .fold(HashMap::new(), |m, i| {
+                                    m.insert(
+                                        onchain_runtime::context::ShieldedMintKey(
+                                            HashOutput([i; 32]),
+                                            Default::default(),
+                                        ),
+                                        1,
+                                    )
+                                }),
                             unshielded_outputs: (0..rng.gen_range(0..3u8)).fold(
                                 HashMap::new(),
                                 |m, i| {

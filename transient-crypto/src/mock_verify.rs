@@ -271,6 +271,7 @@ pub fn calibrate_for(path: PathBuf) -> Calibration {
             public_transcript_inputs: inp.clone(),
             public_transcript_outputs: vec![],
             inner_proofs: vec![],
+            inner_vks: vec![],
             key_location: KeyLocation(Cow::Borrowed("builtin")),
         };
 

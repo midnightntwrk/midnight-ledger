@@ -1,0 +1,1 @@
+((string,hash-map(u16,intent[v11](signature[v2],proof-preimage-marker[v1],embedded-fr[v1]),size-annotation),option(zswap-offer[v6](proof-preimage[v3])),hash-map(u16,zswap-offer[v6](proof-preimage[v3]),size-annotation),embedded-fr[v1]))

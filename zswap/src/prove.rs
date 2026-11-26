@@ -36,6 +36,9 @@ pub struct ZswapResolver(pub MidnightDataProvider);
 
 impl Resolver for ZswapResolver {
     async fn resolve_key(&self, key: KeyLocation) -> std::io::Result<Option<ProvingKeyMaterial>> {
+        if let Some(guarded) = crate::spend_ir::spend_location(&key) {
+            return crate::spend_ir::spend_key_material(guarded).map(Some);
+        }
         let file_root = match &*key.0 {
             "midnight/zswap/spend" => {
                 concat!("zswap/", midnight_ledger_static::version!(), "/spend")
@@ -139,6 +142,7 @@ impl<D: DB> Input<ProofPreimage, D> {
             value_commitment: self.value_commitment,
             contract_address: self.contract_address.clone(),
             merkle_tree_root: self.merkle_tree_root,
+            named_output: self.named_output.clone(),
             proof: Arc::new(prover.prove(&self.proof, None).await?),
         })
     }
@@ -175,6 +179,7 @@ impl<D: DB> Transient<ProofPreimage, D> {
             value_commitment_output: self.value_commitment_output,
             contract_address: self.contract_address.clone(),
             ciphertext: self.ciphertext.clone(),
+            named_output: self.named_output.clone(),
             proof_input: Arc::new(proof_input?),
             proof_output: Arc::new(proof_output?),
         })
@@ -192,6 +197,25 @@ mod tests {
     use ::zkir_v2::{Instruction, IrSource};
 
     use super::*;
+
+    /// Proves a spend with its circuit, as the ledger's provers do: the
+    /// proof, and its public input count, accumulators included.
+    async fn prove_input(
+        rng: &mut StdRng,
+        params: &ZswapResolver,
+        inp: &Input<ProofPreimage, InMemoryDB>,
+    ) -> (Proof, usize) {
+        let (proof, _) = crate::spend_ir::prove_spend(rng.split(), params, &inp.proof)
+            .await
+            .unwrap();
+        let accumulators = proof
+            .accumulators
+            .iter()
+            .map(|acc| acc.as_public_input().len())
+            .sum::<usize>();
+        let guarded = !proof.accumulators.is_empty();
+        (proof, inp.spend_statement(0, guarded).len() + accumulators)
+    }
 
     #[test]
     fn test_pi_lengths() {
@@ -212,7 +236,6 @@ mod tests {
         }
         assert_eq!(AUTHORIZED_CLAIM_PIS, count_pis("sign"));
         assert_eq!(OUTPUT_PIS, count_pis("output"));
-        assert_eq!(INPUT_PIS, count_pis("spend"));
     }
 
     #[tokio::test]
@@ -228,15 +251,19 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut provider = ZkirV2ProvingProvider {
+        let provider = ZkirV2ProvingProvider {
             rng: rng.split(),
             params: &resolver,
             resolver: &resolver,
         };
 
+        let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
+            Default::default(),
+            Default::default(),
+        );
         let qcoin = QualifiedCoinInfo {
             value: Default::default(),
-            type_: Default::default(),
+            type_: preimage.token_type(),
             nonce: rng.r#gen(),
             mt_index: 0,
         };
@@ -247,10 +274,35 @@ mod tests {
             .expect("updating hash on non-collapsed tree should always succeed")
             .rehash();
 
-        let inp =
-            Input::new_contract_owned(&mut rng, &qcoin, None, Default::default(), &tree).unwrap();
-        let inp_proven = inp.prove(provider.split()).await.unwrap();
-        assert_eq!(inp_proven.proof.serialized_size(), INPUT_PROOF_SIZE);
+        for guarded in [false, true] {
+            let inp = Input::new_contract_owned(
+                &mut rng,
+                &qcoin,
+                None,
+                Default::default(),
+                &tree,
+                &preimage,
+                guarded.then(|| GuardedSpend {
+                    recipient: SpendRecipient::Contract(Default::default()),
+                    output: None,
+                    guard: None,
+                }),
+            )
+            .unwrap();
+            let (proof, pis) = prove_input(&mut rng, &resolver, &inp).await;
+            println!(
+                "guarded={guarded}: proof size {}, public inputs {}",
+                proof.serialized_size(),
+                pis
+            );
+            let (size, count) = if guarded {
+                (GUARDED_INPUT_PROOF_SIZE, GUARDED_INPUT_PIS)
+            } else {
+                (PLAIN_INPUT_PROOF_SIZE, PLAIN_INPUT_PIS)
+            };
+            assert_eq!(proof.serialized_size(), size);
+            assert_eq!(pis, count);
+        }
 
         let out =
             Output::<_, InMemoryDB>::new_contract_owned(&mut rng, &coin, None, Default::default())
@@ -275,7 +327,7 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut provider = ZkirV2ProvingProvider {
+        let provider = ZkirV2ProvingProvider {
             rng: rng.split(),
             params: &resolver,
             resolver: &resolver,
@@ -293,9 +345,13 @@ mod tests {
             Arc::new(proof)
         };
 
+        let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
+            Default::default(),
+            Default::default(),
+        );
         let qcoin = QualifiedCoinInfo {
             value: Default::default(),
-            type_: Default::default(),
+            type_: preimage.token_type(),
             nonce: rng.r#gen(),
             mt_index: 0,
         };
@@ -306,11 +362,25 @@ mod tests {
             .expect("updating hash on non-collapsed tree should always succeed")
             .rehash();
 
-        let mut inp = Input::new_contract_owned(&mut rng, &qcoin, None, Default::default(), &tree)
-            .unwrap()
-            .prove(provider.split())
-            .await
-            .unwrap();
+        let inp = Input::new_contract_owned(
+            &mut rng,
+            &qcoin,
+            None,
+            Default::default(),
+            &tree,
+            &preimage,
+            None,
+        )
+        .unwrap();
+        let (proof, _) = prove_input(&mut rng, &resolver, &inp).await;
+        let mut inp = Input {
+            nullifier: inp.nullifier,
+            value_commitment: inp.value_commitment,
+            contract_address: inp.contract_address.clone(),
+            merkle_tree_root: inp.merkle_tree_root,
+            named_output: None,
+            proof: Arc::new(proof),
+        };
         inp.well_formed(0).expect("honest input proof verifies");
         inp.proof = extend(&inp.proof);
         assert!(inp.well_formed(0).is_err());

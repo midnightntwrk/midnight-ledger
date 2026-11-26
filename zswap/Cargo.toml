@@ -32,6 +32,11 @@ itertools = "^0.14.0"
 zeroize = "^1.8.0"
 
 zkir_v2 = { version = "2.2.0", package = "midnight-zkir", optional = true }
+group = "^0.13.0"
+zkir_v4 = { version = "4.0.0-rc.1", git = "https://github.com/midnightntwrk/midnight-zkir", rev = "c17e34fc2e9761bb65111290c18dd3e8f3cd344c", package = "midnight-zkir" }
+serde_json = "^1.0.140"
+hex = "^0.4.3"
+tokio = { version = "^1.46.1", features = ["sync"] }
 
 fake = { version = "^2.10.0", features = ["derive"] }
 futures = { version = "^0.3.31" }
@@ -43,7 +48,7 @@ fake = { version = "^2.10.0", features = ["derive"] }
 rand = { version = "^0.8.4", features = ["getrandom"] }
 futures = "^0.3.31"
 criterion = "0.5"
-tokio = { version = "^1.46.1", features = ["rt", "macros"] }
+tokio = { version = "^1.46.1", features = ["rt", "macros", "sync"] }
 tracing-subscriber = "^0.3.19"
 rayon = "^1.10.0"
 serde = { version = "^1.0.219", features = ["derive"] }

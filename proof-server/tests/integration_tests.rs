@@ -673,6 +673,7 @@ mod ir_versions {
             public_transcript_inputs: vec![0.into()],
             public_transcript_outputs: vec![],
             inner_proofs: vec![],
+            inner_vks: vec![],
             binding_input: 0.into(),
             communications_commitment: Some((comm, rand)),
             key_location: KeyLocation(Cow::Borrowed("circuit")),

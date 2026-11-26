@@ -266,6 +266,7 @@ pub fn proof_verification(c: &mut Criterion) {
             public_transcript_inputs: inp.clone(),
             public_transcript_outputs: vec![],
             inner_proofs: vec![],
+            inner_vks: vec![],
             key_location: KeyLocation(Cow::Borrowed("builtin")),
         };
         let (proof, _) = block_on(preimage.prove::<TestIr>(
