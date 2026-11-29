@@ -141,6 +141,12 @@ impl Deserializable for VerifyingKey {
     fn deserialize(reader: &mut impl Read, _recursion_depth: u32) -> io::Result<Self> {
         let mut bytes = [0u8; 33];
         reader.read_exact(&mut bytes)?;
+        if bytes[0] != 0x02 && bytes[0] != 0x03 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Malformed ECDSA verifying key",
+            ));
+        }
         Ok(VerifyingKey(
             ecdsa::VerifyingKey::from_sec1_bytes(&bytes).map_err(|_| {
                 io::Error::new(io::ErrorKind::InvalidData, "Malformed ECDSA verifying key")
@@ -381,5 +387,23 @@ mod tests {
         Serializable::serialize(&sk, &mut buf).unwrap();
         let sk2 = SigningKey::from_bytes(&buf).unwrap();
         assert_eq!(sk.verifying_key(), sk2.verifying_key());
+    }
+
+    #[test]
+    fn verifying_key_rejects_non_canonical_sec1_tag() {
+        let sk = SigningKey::sample(OsRng);
+        let vk = sk.verifying_key();
+        let mut buf = Vec::new();
+        Serializable::serialize(&vk, &mut buf).unwrap();
+        assert!(buf[0] == 0x02 || buf[0] == 0x03);
+        let decoded =
+            <VerifyingKey as Deserializable>::deserialize(&mut buf.as_slice(), 0).unwrap();
+        assert_eq!(vk, decoded);
+        let mut non_canonical = buf.clone();
+        non_canonical[0] = 0x05;
+        assert!(
+            <VerifyingKey as Deserializable>::deserialize(&mut non_canonical.as_slice(), 0)
+                .is_err()
+        );
     }
 }
