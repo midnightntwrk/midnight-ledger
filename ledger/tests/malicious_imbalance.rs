@@ -39,10 +39,11 @@ async fn malicious_imbalance() {
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
 
     // Lets start by giving ourself 100 million tokens. We just need something to start.
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     let token = preimage.token_type();
     state.give_fee_token(&mut rng, 10).await;
     state.rewards_shielded(&mut rng, preimage, 100_000_000);
@@ -91,14 +92,7 @@ async fn malicious_imbalance() {
         inputs: vec![
             state
                 .zswap
-                .spend(
-                    &mut rng,
-                    &state.zswap_keys,
-                    &coin,
-                    Some(1),
-                    &preimage,
-                    None,
-                )
+                .spend(&mut rng, &state.zswap_keys, &coin, Some(1), &preimage, None)
                 .unwrap()
                 .1,
         ]
@@ -112,14 +106,7 @@ async fn malicious_imbalance() {
         inputs: vec![
             state
                 .zswap
-                .spend(
-                    &mut rng,
-                    &state.zswap_keys,
-                    &coin,
-                    Some(0),
-                    &preimage,
-                    None,
-                )
+                .spend(&mut rng, &state.zswap_keys, &coin, Some(0), &preimage, None)
                 .unwrap()
                 .1,
         ]
@@ -181,10 +168,11 @@ async fn malicious_imbalance_duplicate_nullifier() {
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
 
     // Lets start by giving ourself 100 million tokens. We just need something to start.
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     let token = preimage.token_type();
     state.give_fee_token(&mut rng, 10).await;
     state.rewards_shielded(&mut rng, preimage, 100_000_000);
@@ -233,14 +221,7 @@ async fn malicious_imbalance_duplicate_nullifier() {
         inputs: vec![
             state
                 .zswap
-                .spend(
-                    &mut rng,
-                    &state.zswap_keys,
-                    &coin,
-                    Some(1),
-                    &preimage,
-                    None,
-                )
+                .spend(&mut rng, &state.zswap_keys, &coin, Some(1), &preimage, None)
                 .unwrap()
                 .1,
         ]
@@ -254,14 +235,7 @@ async fn malicious_imbalance_duplicate_nullifier() {
         inputs: vec![
             state
                 .zswap
-                .spend(
-                    &mut rng,
-                    &state.zswap_keys,
-                    &coin,
-                    Some(0),
-                    &preimage,
-                    None,
-                )
+                .spend(&mut rng, &state.zswap_keys, &coin, Some(0), &preimage, None)
                 .unwrap()
                 .1,
         ]

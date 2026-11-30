@@ -869,9 +869,10 @@ impl<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D>, D: DB> StandardTransa
 
                 for (segment, transcript) in transcripts {
                     for (mint_key, val) in transcript.effects.shielded_mints.clone() {
-                        let tt = call
-                            .address
-                            .custom_shielded_token_type(mint_key.domain_sep(), mint_key.rule());
+                        let tt = call.address.custom_shielded_token_type(
+                            mint_key.domain_sep(),
+                            mint_key.descriptor(),
+                        );
                         update_balance(
                             &mut res,
                             TokenType::Shielded(tt),
@@ -1431,11 +1432,14 @@ impl<
         causality_check(&guaranteed_calls, &fallible_calls, adjacencies)
     }
 
-    fn balancing_check(
+    pub(crate) fn balancing_check(
         &self,
         strictness: WellFormedStrictness,
         fees: u128,
     ) -> Result<(), MalformedTransaction<D>> {
+        if strictness.enforce_balancing {
+            self.check_calls(crate::custom_spend::check_public_balances)?;
+        }
         for ((token_type, segment), bal) in self.balance(Some(fees))?.into_iter() {
             if bal < 0 && strictness.enforce_balancing {
                 return Err(MalformedTransaction::<D>::BalanceCheckOverspend {
@@ -1509,7 +1513,28 @@ impl<
 
     /// Refuses any shielded mint whose descriptor the ledger does not define.
     fn mint_check(&self) -> Result<(), MalformedTransaction<D>> {
-        crate::custom_spend::CallRules::of(self).check_mints()
+        self.check_calls(|call| crate::custom_spend::check_mints([call]))
+    }
+
+    /// Applies `check` to each distinct contract call once, stopping at the
+    /// first error.
+    fn check_calls(
+        &self,
+        mut check: impl FnMut(&ContractCall<P, D>) -> Result<(), MalformedTransaction<D>>,
+    ) -> Result<(), MalformedTransaction<D>> {
+        let mut result = Ok(());
+        self.fold_intents(
+            &mut DagMemo::<(), D>::new(),
+            |_| (),
+            |_, action| {
+                if result.is_ok()
+                    && let ContractAction::Call(call) = action
+                {
+                    result = check(call);
+                }
+            },
+        );
+        result
     }
 
     #[allow(clippy::type_complexity)]
@@ -2447,24 +2472,23 @@ mod well_formed_tests {
         let state = LedgerState::<InMemoryDB>::new("local-test");
         let strictness = WellFormedStrictness {
             verify_contract_proofs: false,
-            .. WellFormedStrictness::default()
+            ..WellFormedStrictness::default()
         };
-        let call_with = |program: Vec<Op<ResultModeVerify, InMemoryDB>>| ContractCall::<
-            (),
-            InMemoryDB,
-        > {
-            address: ContractAddress::default(),
-            entry_point: EntryPointBuf(b"count".to_vec()),
-            guaranteed_transcript: None,
-            fallible_transcript: Some(Sp::new(Transcript {
-                gas: Default::default(),
-                effects: Default::default(),
-                program: program.into(),
-                version: None,
-            })),
-            communication_commitment: Fr::from(0u64),
-            proof: (),
-        };
+        let call_with =
+            |program: Vec<Op<ResultModeVerify, InMemoryDB>>| ContractCall::<(), InMemoryDB> {
+                address: ContractAddress::default(),
+                entry_point: EntryPointBuf(b"count".to_vec()),
+                guaranteed_transcript: None,
+                fallible_transcript: Some(Sp::new(Transcript {
+                    gas: Default::default(),
+                    effects: Default::default(),
+                    program: program.into(),
+                    version: None,
+                })),
+                communication_commitment: Fr::from(0u64),
+                proof: (),
+                shielded_token_type_preimages: Default::default(),
+            };
 
         assert!(
             call_with(vec![Op::Noop { n: 1 }])
@@ -2519,6 +2543,7 @@ mod well_formed_tests {
                 })),
                 communication_commitment: Fr::from(0u64),
                 proof: (),
+                shielded_token_type_preimages: Default::default(),
             };
             call.well_formed(&state, strictness, &parent)
         });
@@ -2562,6 +2587,7 @@ mod well_formed_tests {
                 fallible_transcript,
                 communication_commitment: Fr::from(0u64),
                 proof: (),
+                shielded_token_type_preimages: Default::default(),
             }
         };
         let night = TokenType::Unshielded(coin_structure::coin::NIGHT);
@@ -2631,7 +2657,6 @@ mod disjoint_tests {
             value_commitment: Default::default(),
             contract_address: None,
             merkle_tree_root: Default::default(),
-            named_output: None,
             proof: Arc::new(()),
         }
     }
@@ -2665,7 +2690,6 @@ mod disjoint_tests {
                 },
                 contract_address: None,
                 ciphertext: None,
-                named_output: None,
                 proof_input: Arc::new(()),
                 proof_output: Arc::new(()),
             });
@@ -2983,6 +3007,7 @@ mod tests {
             fallible_transcript: None,
             communication_commitment: rng.r#gen(),
             proof: (),
+            shielded_token_type_preimages: Default::default(),
         };
 
         let mut call_lookup: std::collections::BTreeMap<
@@ -3095,6 +3120,7 @@ mod tests {
             fallible_transcript: Some(Sp::new(transcript_1)),
             communication_commitment: rng.r#gen(),
             proof: (),
+            shielded_token_type_preimages: Default::default(),
         };
 
         let eff_2 = Effects {
@@ -3123,6 +3149,7 @@ mod tests {
             fallible_transcript: None,
             communication_commitment: cn_2_commitment,
             proof: (),
+            shielded_token_type_preimages: Default::default(),
         };
 
         let mut call_lookup: std::collections::BTreeMap<
@@ -3226,6 +3253,7 @@ mod tests {
             fallible_transcript: None,
             communication_commitment: rng.r#gen(),
             proof: (),
+            shielded_token_type_preimages: Default::default(),
         };
 
         let eff_2 = Effects {
@@ -3254,6 +3282,7 @@ mod tests {
             fallible_transcript: Some(Sp::new(transcript_2)),
             communication_commitment: cn_2_commitment,
             proof: (),
+            shielded_token_type_preimages: Default::default(),
         };
 
         let mut call_lookup: std::collections::BTreeMap<
@@ -3337,6 +3366,7 @@ mod tests {
                     fallible_transcript: ft,
                     communication_commitment: rng.r#gen(),
                     proof: (),
+                    shielded_token_type_preimages: Default::default(),
                 }
             })
             .collect();

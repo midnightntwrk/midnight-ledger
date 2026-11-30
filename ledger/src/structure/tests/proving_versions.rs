@@ -128,6 +128,7 @@ async fn call_is_proven_for_every_ir_and_verifier_key_version() {
             output: ().into(),
             communication_commitment_rand: rng.r#gen(),
             key_location: KeyLocation(Cow::Borrowed(name)),
+            shielded_token_type_preimages: vec![],
             inner_proofs: Vec::new(),
         };
         let tx = tx_prove(

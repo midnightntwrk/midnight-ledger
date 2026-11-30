@@ -173,10 +173,11 @@ async fn micro_dao_inner(mode: TestMode) {
     // Initial states
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     const REWARDS_AMOUNT: u128 = 5_000_000_000;
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     let token = preimage.token_type();
     state.rewards_shielded(&mut rng, preimage, REWARDS_AMOUNT);
     state.give_fee_token(&mut rng, 25).await;
@@ -277,6 +278,7 @@ async fn micro_dao_inner(mode: TestMode) {
             )
             .unwrap();
             let call = ContractCallPrototype {
+                shielded_token_type_preimages: vec![],
                 inner_proofs: vec![],
                 address: addr,
                 entry_point: b"setTopic"[..].into(),
@@ -459,6 +461,7 @@ async fn micro_dao_inner(mode: TestMode) {
                     (None, [(1, offer)].into_iter().collect())
                 };
                 let call = ContractCallPrototype {
+                    shielded_token_type_preimages: vec![],
                     inner_proofs: vec![],
                     address: addr,
                     entry_point: b"buyIn"[..].into(),
@@ -571,6 +574,7 @@ async fn micro_dao_inner(mode: TestMode) {
                 )
                 .unwrap();
                 let call = ContractCallPrototype {
+                    shielded_token_type_preimages: vec![],
                     inner_proofs: vec![],
                     address: addr,
                     entry_point: b"voteCommit"[..].into(),
@@ -626,6 +630,7 @@ async fn micro_dao_inner(mode: TestMode) {
             )
             .unwrap();
             let call = ContractCallPrototype {
+                shielded_token_type_preimages: vec![],
                 inner_proofs: vec![],
                 address: addr,
                 entry_point: b"advance"[..].into(),
@@ -737,6 +742,7 @@ async fn micro_dao_inner(mode: TestMode) {
                 )
                 .unwrap();
                 let call = ContractCallPrototype {
+                    shielded_token_type_preimages: vec![],
                     inner_proofs: vec![],
                     address: addr,
                     entry_point: b"voteReveal"[..].into(),
@@ -803,6 +809,7 @@ async fn micro_dao_inner(mode: TestMode) {
             )
             .unwrap();
             let call = ContractCallPrototype {
+                shielded_token_type_preimages: vec![],
                 inner_proofs: vec![],
                 address: addr,
                 entry_point: b"advance"[..].into(),
@@ -917,6 +924,7 @@ async fn micro_dao_inner(mode: TestMode) {
             )
             .unwrap();
             let call = ContractCallPrototype {
+                shielded_token_type_preimages: vec![],
                 inner_proofs: vec![],
                 address: addr,
                 entry_point: b"cashOut"[..].into(),

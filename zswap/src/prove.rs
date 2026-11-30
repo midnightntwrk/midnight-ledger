@@ -142,7 +142,6 @@ impl<D: DB> Input<ProofPreimage, D> {
             value_commitment: self.value_commitment,
             contract_address: self.contract_address.clone(),
             merkle_tree_root: self.merkle_tree_root,
-            named_output: self.named_output.clone(),
             proof: Arc::new(prover.prove(&self.proof, None).await?),
         })
     }
@@ -179,7 +178,6 @@ impl<D: DB> Transient<ProofPreimage, D> {
             value_commitment_output: self.value_commitment_output,
             contract_address: self.contract_address.clone(),
             ciphertext: self.ciphertext.clone(),
-            named_output: self.named_output.clone(),
             proof_input: Arc::new(proof_input?),
             proof_output: Arc::new(proof_output?),
         })
@@ -189,12 +187,16 @@ impl<D: DB> Transient<ProofPreimage, D> {
 #[cfg(test)]
 mod tests {
     use super::zkir_v2::ZkirV2ProvingProvider;
+    use ::zkir_v2::{Instruction, IrSource};
     use base_crypto::data_provider;
-    use coin_structure::transfer::Recipient;
+    use coin_structure::custom_spend::{ShieldedTokenTypePreimage, SpendRuleDescriptor};
+    use coin_structure::transfer::{Recipient, SenderEvidence};
     use rand::{SeedableRng, rngs::StdRng};
     use storage::db::InMemoryDB;
+    use transient_crypto::curve::Fr;
+    use transient_crypto::hash::transient_hash;
     use transient_crypto::merkle_tree::MerkleTree;
-    use ::zkir_v2::{Instruction, IrSource};
+    use transient_crypto::proofs::Zkir;
 
     use super::*;
 
@@ -213,8 +215,7 @@ mod tests {
             .iter()
             .map(|acc| acc.as_public_input().len())
             .sum::<usize>();
-        let guarded = !proof.accumulators.is_empty();
-        (proof, inp.spend_statement(0, guarded).len() + accumulators)
+        (proof, inp.spend_statement(0).len() + accumulators)
     }
 
     #[test]
@@ -257,24 +258,46 @@ mod tests {
             resolver: &resolver,
         };
 
-        let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-            Default::default(),
-            Default::default(),
-        );
-        let qcoin = QualifiedCoinInfo {
-            value: Default::default(),
-            type_: preimage.token_type(),
-            nonce: rng.r#gen(),
-            mt_index: 0,
-        };
-        let coin = CoinInfo::from(&qcoin);
-        let recipient = Recipient::Contract(Default::default());
-        let tree = MerkleTree::<(), InMemoryDB>::blank(32)
-            .try_update_hash(0, coin.commitment(&recipient).0, ())
-            .expect("updating hash on non-collapsed tree should always succeed")
-            .rehash();
-
         for guarded in [false, true] {
+            // A guarded type needs a guard: an example one, keyed first, as
+            // its key determines the type.
+            let sk = Fr::from(7u64);
+            let guard = crate::spend_ir::secret_key_guard_ir(transient_hash(&[sk]));
+            let descriptor = if guarded {
+                let vk = guard.keygen_vk(&resolver).await.unwrap();
+                Some(SpendRuleDescriptor::guard(
+                    crate::spend_ir::guard_payload(&vk).unwrap(),
+                ))
+            } else {
+                None
+            };
+            let preimage = ShieldedTokenTypePreimage {
+                contract_address: Default::default(),
+                domain_sep: Default::default(),
+                descriptor,
+            };
+            let qcoin = QualifiedCoinInfo {
+                value: Default::default(),
+                type_: preimage.token_type(),
+                nonce: rng.r#gen(),
+                mt_index: 0,
+            };
+            let coin = CoinInfo::from(&qcoin);
+            let recipient = Recipient::Contract(Default::default());
+            let tree = MerkleTree::<(), InMemoryDB>::blank(32)
+                .try_update_hash(0, coin.commitment(&recipient).0, ())
+                .expect("updating hash on non-collapsed tree should always succeed")
+                .rehash();
+            let guard_proof = if guarded {
+                let args = crate::guard_args(&qcoin, &SenderEvidence::Contract(Default::default()));
+                let (proof, _) =
+                    crate::spend_ir::prove_guard(rng.split(), &resolver, &guard, &args, &[sk])
+                        .await
+                        .unwrap();
+                Some(proof)
+            } else {
+                None
+            };
             let inp = Input::new_contract_owned(
                 &mut rng,
                 &qcoin,
@@ -282,11 +305,7 @@ mod tests {
                 Default::default(),
                 &tree,
                 &preimage,
-                guarded.then(|| GuardedSpend {
-                    recipient: SpendRecipient::Contract(Default::default()),
-                    output: None,
-                    guard: None,
-                }),
+                guard_proof,
             )
             .unwrap();
             let (proof, pis) = prove_input(&mut rng, &resolver, &inp).await;
@@ -304,6 +323,11 @@ mod tests {
             assert_eq!(pis, count);
         }
 
+        let coin = CoinInfo {
+            nonce: rng.r#gen(),
+            type_: Default::default(),
+            value: 0,
+        };
         let out =
             Output::<_, InMemoryDB>::new_contract_owned(&mut rng, &coin, None, Default::default())
                 .unwrap();
@@ -345,10 +369,11 @@ mod tests {
             Arc::new(proof)
         };
 
-        let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-            Default::default(),
-            Default::default(),
-        );
+        let preimage = ShieldedTokenTypePreimage {
+            contract_address: Default::default(),
+            domain_sep: Default::default(),
+            descriptor: None,
+        };
         let qcoin = QualifiedCoinInfo {
             value: Default::default(),
             type_: preimage.token_type(),
@@ -378,7 +403,6 @@ mod tests {
             value_commitment: inp.value_commitment,
             contract_address: inp.contract_address.clone(),
             merkle_tree_root: inp.merkle_tree_root,
-            named_output: None,
             proof: Arc::new(proof),
         };
         inp.well_formed(0).expect("honest input proof verifies");

@@ -20,7 +20,7 @@ use crate::transcript::Transcript;
 use crate::vm::run_program;
 use crate::vm_value::{ValueStrength, VmValue};
 use base_crypto::cost_model::RunningCost;
-use base_crypto::fab::{Aligned, Alignment};
+use base_crypto::fab::{Aligned, Alignment, DynAligned};
 use base_crypto::fab::{InvalidBuiltinDecode, Value, ValueSlice};
 use base_crypto::hash::HashOutput;
 use base_crypto::time::Timestamp;
@@ -32,7 +32,7 @@ use coin_structure::coin::{
 };
 use coin_structure::coin::{ShieldedTokenType, UnshieldedTokenType};
 use coin_structure::contract::ContractAddress;
-use coin_structure::custom_spend::SpendRule;
+use coin_structure::custom_spend::SpendRuleDescriptor;
 use coin_structure::transfer::Recipient;
 use derive_where::derive_where;
 use hex::FromHexError;
@@ -349,21 +349,20 @@ pub struct BlockContext {
 }
 tag_enforcement_test!(BlockContext);
 
-/// The JSON form of a [`ShieldedMintKey`]: a mint with [`SpendRule::Empty`]
-/// is the bare hex domain separator (the historical format), while a
-/// non-empty rule is appended as `":"` followed by the hex of the rule's
-/// tagged serialization.
+/// The JSON form of a [`ShieldedMintKey`]: an unguarded mint is the bare hex
+/// domain separator (the historical format), while a descriptor is appended
+/// as `":"` followed by the hex of its tagged serialization.
 fn shielded_mint_key_to_hex(key: &ShieldedMintKey) -> String {
     match &key.1 {
-        SpendRule::Empty => key.0.0.encode_hex(),
-        rule => {
-            let mut rule_bytes = Vec::new();
-            serialize::tagged_serialize(rule, &mut rule_bytes)
+        None => key.0.0.encode_hex(),
+        Some(descriptor) => {
+            let mut descriptor_bytes = Vec::new();
+            serialize::tagged_serialize(descriptor, &mut descriptor_bytes)
                 .expect("In-memory serialization must succeed");
             format!(
                 "{}:{}",
                 key.0.0.encode_hex::<String>(),
-                rule_bytes.encode_hex::<String>()
+                descriptor_bytes.encode_hex::<String>()
             )
         }
     }
@@ -373,13 +372,13 @@ fn shielded_mint_key_from_hex(s: &str) -> Result<ShieldedMintKey, std::io::Error
     match s.split_once(':') {
         None => Ok(ShieldedMintKey(
             HashOutput(FromHex::from_hex(s).map_err(err_conv)?),
-            SpendRule::Empty,
+            None,
         )),
-        Some((domain_sep, rule_hex)) => {
-            let rule_bytes: Vec<u8> = FromHex::from_hex(rule_hex).map_err(err_conv)?;
+        Some((domain_sep, descriptor_hex)) => {
+            let descriptor_bytes: Vec<u8> = FromHex::from_hex(descriptor_hex).map_err(err_conv)?;
             Ok(ShieldedMintKey(
                 HashOutput(FromHex::from_hex(domain_sep).map_err(err_conv)?),
-                serialize::tagged_deserialize(&mut &rule_bytes[..])?,
+                Some(serialize::tagged_deserialize(&mut &descriptor_bytes[..])?),
             ))
         }
     }
@@ -596,14 +595,13 @@ impl Distribution<ClaimedUnshieldedSpendsKey> for Standard {
 }
 
 /// The key of a shielded mint effect: the domain separator the minting
-/// contract chose, together with the [`SpendRule`] the minted token type
-/// commits to. Together with the calling contract's address this fully
-/// determines the minted
-/// [`ShieldedTokenType`](coin_structure::coin::ShieldedTokenType).
+/// contract chose, together with the [`SpendRuleDescriptor`] the minted
+/// token type commits to, if it is guarded. Together with the calling
+/// contract's address this fully determines the minted [`ShieldedTokenType`].
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serializable, Storable, Hash)]
 #[storable(base)]
 #[tag = "contract-effects-shielded-mint-key[v1]"]
-pub struct ShieldedMintKey(pub HashOutput, pub SpendRule);
+pub struct ShieldedMintKey(pub HashOutput, pub Option<SpendRuleDescriptor>);
 tag_enforcement_test!(ShieldedMintKey);
 
 impl ShieldedMintKey {
@@ -611,20 +609,28 @@ impl ShieldedMintKey {
         self.0
     }
 
-    pub fn rule(&self) -> &SpendRule {
-        &self.1
+    pub fn descriptor(&self) -> Option<&SpendRuleDescriptor> {
+        self.1.as_ref()
     }
 
-    pub fn from_inner(domain_sep: HashOutput, rule: SpendRule) -> ShieldedMintKey {
-        ShieldedMintKey(domain_sep, rule)
+    pub fn from_inner(
+        domain_sep: HashOutput,
+        descriptor: Option<SpendRuleDescriptor>,
+    ) -> ShieldedMintKey {
+        ShieldedMintKey(domain_sep, descriptor)
     }
 }
 
+/// An unguarded mint is keyed by its bare domain separator, as before
+/// descriptors; a guarded one by the domain separator and the descriptor's
+/// fields.
 impl From<ShieldedMintKey> for Value {
     fn from(val: ShieldedMintKey) -> Value {
-        let v1: Value = val.0.into();
-        let v2: Value = val.1.into();
-        Value::concat([&v1, &v2])
+        let domain_sep: Value = val.0.into();
+        match val.1 {
+            None => domain_sep,
+            Some(descriptor) => Value::concat([&domain_sep, &descriptor.into()]),
+        }
     }
 }
 
@@ -632,10 +638,12 @@ impl TryFrom<&ValueSlice> for ShieldedMintKey {
     type Error = InvalidBuiltinDecode;
 
     fn try_from(value: &ValueSlice) -> Result<ShieldedMintKey, InvalidBuiltinDecode> {
-        if value.0.len() == 4 {
+        if value.0.len() == 1 {
+            Ok(ShieldedMintKey((&value[0..1]).try_into()?, None))
+        } else if value.0.len() == 4 {
             Ok(ShieldedMintKey(
                 (&value[0..1]).try_into()?,
-                (&value[1..4]).try_into()?,
+                Some((&value[1..4]).try_into()?),
             ))
         } else {
             Err(InvalidBuiltinDecode("ShieldedMintKey"))
@@ -643,15 +651,20 @@ impl TryFrom<&ValueSlice> for ShieldedMintKey {
     }
 }
 
-impl Aligned for ShieldedMintKey {
-    fn alignment() -> Alignment {
-        Alignment::concat([&HashOutput::alignment(), &SpendRule::alignment()])
+impl DynAligned for ShieldedMintKey {
+    fn dyn_alignment(&self) -> Alignment {
+        match self.1 {
+            None => HashOutput::alignment(),
+            Some(_) => {
+                Alignment::concat([&HashOutput::alignment(), &SpendRuleDescriptor::alignment()])
+            }
+        }
     }
 }
 
 impl Distribution<ShieldedMintKey> for Standard {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> ShieldedMintKey {
-        ShieldedMintKey(rng.r#gen(), rng.r#gen())
+        ShieldedMintKey(rng.r#gen(), rng.r#gen::<bool>().then(|| rng.r#gen()))
     }
 }
 
@@ -1114,22 +1127,19 @@ fn ensure_fully_deserialized(data: &[u8]) -> Result<(), std::io::Error> {
 #[cfg(test)]
 mod shielded_mint_key_tests {
     use super::*;
+    use base_crypto::fab::AlignedValue;
+    use coin_structure::custom_spend::SpendRuleDescriptor;
     use storage::db::InMemoryDB;
+
+    fn guard() -> SpendRuleDescriptor {
+        SpendRuleDescriptor::guard(HashOutput([3u8; 32]))
+    }
 
     fn sample_effects() -> Effects<InMemoryDB> {
         Effects {
             shielded_mints: [
-                (
-                    ShieldedMintKey(HashOutput([1u8; 32]), SpendRule::Empty),
-                    5u64,
-                ),
-                (
-                    ShieldedMintKey(
-                        HashOutput([2u8; 32]),
-                        SpendRule::guard(HashOutput([3u8; 32])),
-                    ),
-                    7u64,
-                ),
+                (ShieldedMintKey(HashOutput([1u8; 32]), None), 5u64),
+                (ShieldedMintKey(HashOutput([2u8; 32]), Some(guard())), 7u64),
             ]
             .into_iter()
             .collect(),
@@ -1137,21 +1147,49 @@ mod shielded_mint_key_tests {
         }
     }
 
+    /// An unguarded mint keeps today's key: the bare domain separator.
     #[test]
-    fn serde_effects_roundtrip_spend_rules() {
+    fn unguarded_mint_key_is_the_domain_separator() {
+        let domain_sep = HashOutput([1u8; 32]);
+        assert_eq!(
+            AlignedValue::from(ShieldedMintKey(domain_sep, None)),
+            AlignedValue::from(domain_sep)
+        );
+    }
+
+    /// A guarded mint is keyed by the domain separator and the descriptor
+    /// together.
+    #[test]
+    fn guarded_mint_key_appends_the_descriptor() {
+        let domain_sep = HashOutput([2u8; 32]);
+        let d = guard();
+        let expected = AlignedValue::concat([
+            &AlignedValue::from(domain_sep),
+            &AlignedValue::from(d.mode),
+            &AlignedValue::from(d.version),
+            &AlignedValue::from(d.payload),
+        ]);
+        assert_eq!(
+            AlignedValue::from(ShieldedMintKey(domain_sep, Some(d))),
+            expected
+        );
+    }
+
+    #[test]
+    fn serde_effects_roundtrip_descriptors() {
         let eff = sample_effects();
         let serde_eff: SerdeEffects = eff.clone().into();
-        // An Empty rule must keep the historical bare-hex key format.
+        // An unguarded mint keeps the historical bare-hex key format.
         assert!(
             serde_eff.shielded_mints.contains_key(&"01".repeat(32)),
-            "Empty-rule mint key must serialize as the bare hex domain separator"
+            "an unguarded mint key must serialize as the bare hex domain separator"
         );
         let back: Effects<InMemoryDB> = serde_eff.try_into().unwrap();
         assert_eq!(eff, back);
     }
 
     #[test]
-    fn vm_value_roundtrip_spend_rules() {
+    fn vm_value_roundtrip_descriptors() {
         let eff = sample_effects();
         let vm: VmValue<InMemoryDB> = (&eff).into();
         let back: Effects<InMemoryDB> = vm.try_into().unwrap();

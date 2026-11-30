@@ -229,6 +229,7 @@ impl rand::distributions::Distribution<PublicKey> for rand::distributions::Stand
 #[tag = "shielded-token-type[v1]"]
 #[cfg_attr(feature = "proptest", derive(Arbitrary))]
 pub struct ShieldedTokenType(pub HashOutput);
+serialize::encoding_shape_as!(ShieldedTokenType, [u8; 32]);
 tag_enforcement_test!(ShieldedTokenType);
 
 impl ShieldedTokenType {

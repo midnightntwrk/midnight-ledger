@@ -91,6 +91,7 @@ fn with_sharing(tx: Tx, s: &Sharing) -> Tx {
         })),
         communication_commitment: Default::default(),
         proof: (),
+        shielded_token_type_preimages: Default::default(),
     }));
     let actions: Array<_, D> = std::iter::once(push_call)
         .chain(intent.actions.iter_deref().cloned())
@@ -117,7 +118,6 @@ fn with_sharing(tx: Tx, s: &Sharing) -> Tx {
             value_commitment: Default::default(),
             contract_address: None,
             merkle_tree_root: Default::default(),
-            named_output: None,
             proof: std::sync::Arc::new(()),
         };
         stx.guaranteed_coins = Some(Sp::new(zswap::Offer {
@@ -379,6 +379,7 @@ impl Shape {
                             fallible_transcript: Some(transcript.clone()),
                             communication_commitment: Default::default(),
                             proof: (),
+                            shielded_token_type_preimages: Default::default(),
                         }))
                     })
                     .collect();
@@ -398,6 +399,7 @@ impl Shape {
                     fallible_transcript: Some(transcript),
                     communication_commitment: Default::default(),
                     proof: (),
+                    shielded_token_type_preimages: Default::default(),
                 }));
                 in_segments(1, vec![call])
             }

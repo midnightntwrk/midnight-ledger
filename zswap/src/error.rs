@@ -14,7 +14,7 @@
 use crate::structure::CoinCiphertext;
 use coin_structure::coin::{Commitment, Nullifier, ShieldedTokenType};
 use coin_structure::contract::ContractAddress;
-use coin_structure::custom_spend::SpendRule;
+use coin_structure::custom_spend::SpendRuleDescriptor;
 use std::error::Error;
 use std::fmt::{self, Display, Formatter};
 use transient_crypto::merkle_tree::{InvalidIndex, InvalidUpdate, MerkleTreeDigest};
@@ -59,8 +59,6 @@ pub enum MalformedOffer {
     },
     NonDisjointCoinMerge,
     NotNormalized,
-    NamedOutputNotInOffer(Commitment),
-    NamedOutputNamedTwice(Commitment),
 }
 
 impl Display for MalformedOffer {
@@ -78,14 +76,6 @@ impl Display for MalformedOffer {
             ),
             NonDisjointCoinMerge => write!(formatter, "attempted to merge non-disjoint coin sets"),
             NotNormalized => write!(formatter, "offer is not in normal form"),
-            NamedOutputNotInOffer(com) => write!(
-                formatter,
-                "a spend names output {com:?}, which is no output or transient of its offer"
-            ),
-            NamedOutputNamedTwice(com) => write!(
-                formatter,
-                "output {com:?} is named by more than one spend"
-            ),
         }
     }
 }
@@ -99,9 +89,8 @@ pub enum OfferCreationFailed {
     NotContractOwned,
     TreeNotRehashed,
     MerkleTreeError(InvalidUpdate),
-    TypeOpeningMismatch(ShieldedTokenType),
-    UndefinedSpendRule(SpendRule),
-    GuardedSpendRequired(ShieldedTokenType),
+    TypePreimageMismatch(ShieldedTokenType),
+    UndefinedSpendRule(SpendRuleDescriptor),
     GuardProofRequired(ShieldedTokenType),
     UnexpectedGuardProof(ShieldedTokenType),
 }
@@ -121,17 +110,13 @@ impl Display for OfferCreationFailed {
                 "attempted to spend from a Merkle tree that was not rehashed"
             ),
             MerkleTreeError(msg) => write!(formatter, "merkle tree error: {msg}"),
-            TypeOpeningMismatch(token_type) => write!(
+            TypePreimageMismatch(token_type) => write!(
                 formatter,
                 "the token type preimage given does not derive the coin's token type {token_type:?}"
             ),
-            UndefinedSpendRule(rule) => write!(
+            UndefinedSpendRule(descriptor) => write!(
                 formatter,
-                "spend rule {rule:?} is undefined: only the empty rule and mode 2 version 1 descriptors are spendable"
-            ),
-            GuardedSpendRequired(token_type) => write!(
-                formatter,
-                "token type {token_type:?} has a spend rule, which only the guarded spend circuit enforces"
+                "spend rule descriptor {descriptor:?} is undefined: only mode 1 version 1 descriptors are spendable"
             ),
             GuardProofRequired(token_type) => write!(
                 formatter,

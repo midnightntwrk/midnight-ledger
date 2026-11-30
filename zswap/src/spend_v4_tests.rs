@@ -19,6 +19,7 @@ use coin_structure::coin::{
     Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo, SecretKey, ShieldedTokenType,
 };
 use coin_structure::contract::ContractAddress;
+use coin_structure::custom_spend::ShieldedTokenTypePreimage;
 use coin_structure::transfer::SenderEvidence;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
@@ -27,7 +28,6 @@ use storage::db::InMemoryDB;
 use transient_crypto::curve::Fr;
 use transient_crypto::merkle_tree::MerkleTree;
 use transient_crypto::proofs::{PARAMS_VERIFIER, ProofPreimage, Zkir};
-use coin_structure::custom_spend::ShieldedTokenPreimage;
 use zkir_v4::IrSource;
 
 fn spend_v4() -> IrSource {
@@ -64,10 +64,10 @@ fn spend(rng: &mut StdRng, owner: &Owner) -> (Input<ProofPreimage, InMemoryDB>, 
         value: rng.r#gen(),
         mt_index,
     };
-    let preimage = ShieldedTokenPreimage {
+    let preimage = ShieldedTokenTypePreimage {
         domain_sep: rng.r#gen(),
         contract_address: rng.r#gen(),
-        rule: Default::default(),
+        descriptor: None,
     };
     let qcoin = QualifiedCoinInfo {
         type_: preimage.token_type(),
@@ -182,7 +182,7 @@ async fn spend_v4_proof_verifies_against_the_spend_statement() {
             .prove(&mut rng, &params, pk.clone(), &inp.proof)
             .await
             .expect("prove");
-        let statement = inp.spend_statement(segment, false);
+        let statement = inp.spend_statement(segment);
         assert_eq!(pis, statement, "contract: {contract}");
         let mut wrong = statement.clone();
         let last = wrong.len() - 1;

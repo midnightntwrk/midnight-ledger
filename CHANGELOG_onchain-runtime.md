@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- breaking: `ShieldedMintKey` takes a `SpendRule` (`spend-rule[v1]`), as `contract-effects-shielded-mint-key[v1]`;
-  its field-aligned form is the domain separator then the rule's `[mode, version, payload]`.
+- breaking: shielded mint effects are keyed by `ShieldedMintKey` (`contract-effects-shielded-mint-key[v1]`), a domain separator and an optional `SpendRuleDescriptor`.
+  An unguarded mint keeps today's field-aligned key, the bare domain separator; a guarded one appends the descriptor's `[mode, version, payload]`.
   `Effects` and `Transcript` move to their next tag versions.
 
 ## Version `5.0.0`

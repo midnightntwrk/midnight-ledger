@@ -91,6 +91,7 @@ impl Deposit {
         let mut state = self.state.clone();
         let (guaranteed_public_transcript, fallible_public_transcript) = split;
         let call = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: self.vault.addr,
             entry_point: b"depositUnshielded"[..].into(),

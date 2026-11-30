@@ -235,6 +235,7 @@ async fn composable() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -248,6 +249,7 @@ async fn composable() {
             key_location: KeyLocation(Cow::Borrowed("get")),
         };
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -320,6 +322,7 @@ async fn composable() {
         )
         .unwrap();
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -405,6 +408,7 @@ async fn composable() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -418,6 +422,7 @@ async fn composable() {
             key_location: KeyLocation(Cow::Borrowed("get")),
         };
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -501,6 +506,7 @@ async fn composable() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -514,6 +520,7 @@ async fn composable() {
             key_location: KeyLocation(Cow::Borrowed("get")),
         };
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -599,6 +606,7 @@ async fn composable() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -614,6 +622,7 @@ async fn composable() {
         dbg!(&transcripts);
         // Manually move things to the fallible section.
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -779,6 +788,7 @@ async fn guaranteed_in_fallible() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -792,6 +802,7 @@ async fn guaranteed_in_fallible() {
             key_location: KeyLocation(Cow::Borrowed("get")),
         };
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -866,6 +877,7 @@ async fn guaranteed_in_fallible() {
         )
         .unwrap();
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -951,6 +963,7 @@ async fn guaranteed_in_fallible() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -964,6 +977,7 @@ async fn guaranteed_in_fallible() {
             key_location: KeyLocation(Cow::Borrowed("get")),
         };
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -1047,6 +1061,7 @@ async fn guaranteed_in_fallible() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -1060,6 +1075,7 @@ async fn guaranteed_in_fallible() {
             key_location: KeyLocation(Cow::Borrowed("get")),
         };
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -1145,6 +1161,7 @@ async fn guaranteed_in_fallible() {
         )
         .unwrap();
         let call_inner = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_inner,
             entry_point: b"get"[..].into(),
@@ -1159,6 +1176,7 @@ async fn guaranteed_in_fallible() {
         };
         dbg!(&transcripts);
         let call_outer = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_outer,
             entry_point: b"update"[..].into(),
@@ -1265,10 +1283,11 @@ async fn composable_funded() {
         .unwrap();
     state.assert_apply(&tx, strictness);
 
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     let token = preimage.token_type();
 
     // Part 3: Burn
@@ -1374,6 +1393,7 @@ async fn composable_funded() {
         )
         .unwrap();
         let call_burn = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_burn,
             entry_point: b"burn"[..].into(),
@@ -1388,6 +1408,7 @@ async fn composable_funded() {
         };
 
         let call_relay = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr_relay,
             entry_point: b"send_to_burn"[..].into(),

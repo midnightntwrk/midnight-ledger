@@ -153,6 +153,7 @@ fn call(
     fallible: Option<Transcript<InMemoryDB>>,
 ) -> ContractCallPrototype<InMemoryDB> {
     ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: ENTRY_POINT.into(),

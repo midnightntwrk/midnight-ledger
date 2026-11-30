@@ -237,6 +237,7 @@ async fn test_unshielded_contract_deposit() {
     );
 
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"depositUnshielded"[..].into(),
@@ -516,6 +517,7 @@ async fn test_unshielded_contract_withdraw() {
     );
 
     let deposit_call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"depositUnshielded"[..].into(),
@@ -699,6 +701,7 @@ async fn test_unshielded_contract_withdraw() {
     );
 
     let withdraw_call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"withdrawUnshielded"[..].into(),

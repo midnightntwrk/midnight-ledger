@@ -130,6 +130,7 @@ impl PrePartitionContractCall {
                 output: from_value(output)?,
                 communication_commitment_rand: from_hex_ser(communication_commitment_rand)?,
                 key_location: KeyLocation(std::borrow::Cow::Owned(key_location.to_owned())),
+                shielded_token_type_preimages: vec![],
                 inner_proofs: inner_proofs
                     .unwrap_or_default()
                     .into_iter()

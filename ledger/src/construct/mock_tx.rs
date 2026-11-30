@@ -70,7 +70,11 @@ pub(crate) fn mock_calls<'a, D: DB + 'a>(
                     version: Some(Sp::new(Transcript::<D>::VERSION)),
                 })),
                 communication_commitment: call.comm_comm.unwrap_or_default(),
-                proof: ProofVersioned::V2(transient_crypto_2::proofs::Proof(vec![0; MIN_PROOF_SIZE])),
+                proof: ProofVersioned::V2(transient_crypto_2::proofs::Proof(vec![
+                    0;
+                    MIN_PROOF_SIZE
+                ])),
+                shielded_token_type_preimages: Default::default(),
             }))
         })
         .collect()
@@ -208,7 +212,6 @@ fn mock_zswap_offer<D: DB>(tx_shape: &TransactionShape) -> Option<Sp<ZswapOffer<
             value_commitment: Pedersen::default(),
             contract_address: None,
             merkle_tree_root: Default::default(),
-            named_output: None,
             proof: input_proof.clone(),
         })
         .collect::<Vec<_>>();
@@ -229,7 +232,6 @@ fn mock_zswap_offer<D: DB>(tx_shape: &TransactionShape) -> Option<Sp<ZswapOffer<
             value_commitment_output: Pedersen::default(),
             contract_address: None,
             ciphertext: None,
-            named_output: None,
             proof_input: input_proof.clone(),
             proof_output: output_proof.clone(),
         })

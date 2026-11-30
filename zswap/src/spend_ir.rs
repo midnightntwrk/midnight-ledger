@@ -17,39 +17,33 @@
 //! from today's spend (`spend.v4.zkir`):
 //!
 //! - the *plain circuit*, which also re-derives the coin's type from its
-//!   preimage with the empty descriptor, and
-//! - the *guarded circuit*, which re-derives the type with the descriptor the
-//!   coin's type has, if any, and verifies a guard proof on the spend's
-//!   arguments: the coin's guard, under a private key bound to the
-//!   descriptor's payload, or the published `ACCEPT_ALL` proof for a coin
-//!   without a rule. It exposes the guard's accumulator, randomised, and
-//!   discloses the spend's named output.
+//!   preimage with no descriptor, and
+//! - the *guarded circuit*, which re-derives the type with a mode 1, version
+//!   1 descriptor, and verifies a proof of the guard the descriptor names on
+//!   the spend's arguments, under a private key bound to the descriptor's
+//!   payload. It exposes the guard's accumulator, randomised.
+//!
+//! Both circuits have today's spend's statement.
 //!
 //! A guard is a ZKIR inner circuit of size `2^GUARD_K`. Its public inputs are
 //! its binding input, which is zero, then the [`GUARD_ARGS_LEN`] arguments
 //! [`guard_args`](crate::guard_args) computes. A descriptor's payload is the
 //! guard's `vk_id`, little-endian.
 
-use crate::construct::{GUARD_ARGS_LEN, RESERVED_LEN, ZSWAP_IDX_RESERVED};
+use crate::construct::{GUARD_ARGS_LEN, RESERVED_LEN};
 use crate::structure::{GUARDED_SPEND_KEY_LOCATION, GuardProof, PLAIN_SPEND_KEY_LOCATION};
-use crate::verify::with_outputs;
-use base_crypto::fab::AlignedValue;
 use base_crypto::hash::HashOutput;
-use coin_structure::custom_spend::Descriptor;
-use midnight_onchain_runtime::ops::{Key, Op};
-use midnight_onchain_runtime::program_fragments::*;
-use midnight_onchain_runtime::result_mode::ResultModeGather;
+use coin_structure::custom_spend::SpendRuleDescriptor;
 use rand::{CryptoRng, Rng};
 use serde_json::{Value, json};
 use std::sync::OnceLock;
-use storage::db::InMemoryDB;
 use transient_crypto::curve::Fr;
 use transient_crypto::proofs::{
     KeyLocation, PARAMS_VERIFIER, ParamsProverProvider, Proof, ProofPreimage, ProverKey,
     ProvingError, ProvingKeyMaterial, VerifierKey, Zkir,
 };
 use transient_crypto::repr::FieldRepr;
-use zkir_v4::{InnerShape, IrSource};
+use zkir_v4::IrSource;
 
 /// The log2 size of every guard: version 1 fixes it.
 pub const GUARD_K: u8 = 14;
@@ -60,14 +54,10 @@ pub const GUARD_PIS: usize = 1 + GUARD_ARGS_LEN;
 
 /// The inner domain separator of shielded token type derivation.
 const DERIVE_TOKEN_DOMAIN_SEP: &[u8; 32] = b"midnight:derive_token\0\0\0\0\0\0\0\0\0\0\0";
-/// Domain separator for coin commitments.
-const CC_DOMAIN_SEP: &[u8; 21] = b"midnight:zswap-cc[v1]";
 
 const SPEND_V4: &str = include_str!("../spend.v4.zkir");
 const PLAIN_SPEND_VK_RAW: &[u8] = include_bytes!("../static/plain-spend.v4.verifier");
 const GUARDED_SPEND_VK_RAW: &[u8] = include_bytes!("../static/guarded-spend.v4.verifier");
-const ACCEPT_ALL_VK_RAW: &[u8] = include_bytes!("../static/accept-all.v4.verifier");
-const ACCEPT_ALL_PROOF_RAW: &[u8] = include_bytes!("../static/accept-all.v4.proof");
 
 /// `2^n`.
 fn two_pow(n: u32) -> Fr {
@@ -119,10 +109,6 @@ impl Section {
         self.op(json!({"op": "constrain_bits", "val": val, "bits": bits}));
     }
 
-    fn boolean(&mut self, val: &str) {
-        self.op(json!({"op": "constrain_to_boolean", "val": val}));
-    }
-
     /// A 32-byte value input pair, range checked.
     fn input32(&mut self, name: &str) {
         let (hi, lo) = (format!("{name}_hi"), format!("{name}_lo"));
@@ -130,10 +116,6 @@ impl Section {
         self.input(&lo);
         self.bits(&hi, 8);
         self.bits(&lo, 248);
-    }
-
-    fn select(&mut self, bit: &str, a: &str, b: &str, output: &str) {
-        self.op(json!({"op": "cond_select", "bit": bit, "a": a, "b": b, "output": output}));
     }
 
     fn mul(&mut self, a: &str, b: &str, output: &str) {
@@ -160,48 +142,65 @@ impl Section {
         }));
     }
 
+    #[cfg(test)]
     fn impact(&mut self, inputs: Vec<String>) {
         self.op(json!({"op": "impact", "guard": "0x01", "inputs": inputs}));
     }
 }
 
-/// The type re-derivation both circuits share: the type's preimage inputs,
-/// and the plain type `%plain_type_{hi,lo}`, derived with the empty
-/// descriptor.
-fn type_preimage(s: &mut Section) {
+/// The type's preimage inputs, `%ds` and `%ca`, which both circuits take.
+fn type_preimage_inputs(s: &mut Section) {
     s.input32("%ds");
     s.input32("%ca");
-    let [in_hi, in_lo] = imm32(DERIVE_TOKEN_DOMAIN_SEP);
-    s.persistent_hash(
-        &[32, 32, 32],
-        &[in_hi, in_lo, "%ds_hi".into(), "%ds_lo".into(), "%ca_hi".into(), "%ca_lo".into()],
-        "%plain_type",
-    );
 }
 
-/// The plain circuit's section: the coin's type is the plain type.
+/// The derivation of `%color_{hi,lo}` from the type's preimage, with the
+/// descriptor's byte atoms appended: each its length, and its inputs.
+fn derive_type(s: &mut Section, descriptor: &[(u32, &[String])]) {
+    let [in_hi, in_lo] = imm32(DERIVE_TOKEN_DOMAIN_SEP);
+    let mut lengths = vec![32, 32, 32];
+    let mut inputs = vec![
+        in_hi,
+        in_lo,
+        "%ds_hi".into(),
+        "%ds_lo".into(),
+        "%ca_hi".into(),
+        "%ca_lo".into(),
+    ];
+    for (len, atom) in descriptor {
+        lengths.push(*len);
+        inputs.extend(atom.iter().cloned());
+    }
+    s.persistent_hash(&lengths, &inputs, "%type");
+    for half in ["hi", "lo"] {
+        s.op(json!({"op": "constrain_eq", "a": format!("%type_{half}"), "b": format!("%color_{half}")}));
+    }
+}
+
+/// The plain circuit's section: the coin's type has no descriptor.
 fn plain_section() -> Section {
     let mut s = Section::default();
-    type_preimage(&mut s);
-    for half in ["hi", "lo"] {
-        s.op(json!({"op": "constrain_eq", "a": format!("%plain_type_{half}"), "b": format!("%color_{half}")}));
-    }
+    type_preimage_inputs(&mut s);
+    derive_type(&mut s, &[]);
     s
 }
 
 /// The guard's arguments, in [`guard_args`](crate::guard_args) order, as
-/// the guarded circuit computes them from its own witnesses. Each is zero
-/// for a coin without a rule, whose guard is `ACCEPT_ALL`.
+/// the guarded circuit computes them from its own witnesses, with zero in
+/// every reserved slot.
 fn guard_arguments(s: &mut Section) -> Vec<String> {
     // The coin's tree index: bit `i` is set iff the path turns right there.
     let mut index = "0x00".to_string();
     for i in 0..crate::ZSWAP_TREE_HEIGHT as usize {
         s.op(json!({"op": "not", "a": format!("%goes_left_{i}"), "output": format!("%turn_{i}")}));
-        s.mul(&format!("%turn_{i}"), &imm(Fr::from(1u64 << i)), &format!("%turn_w_{i}"));
+        s.mul(
+            &format!("%turn_{i}"),
+            &imm(Fr::from(1u64 << i)),
+            &format!("%turn_w_{i}"),
+        );
         s.add(&index, &format!("%turn_w_{i}"), &format!("%mt_index_{i}"));
         index = format!("%mt_index_{i}");
     }
-    s.op(json!({"op": "not", "a": "%rec_is_left", "output": "%rec_is_right"}));
     let gate = |s: &mut Section, bit: &str, x: &str| {
         let out = format!("{x}_if_{}", &bit[1..]);
         s.mul(bit, x, &out);
@@ -222,70 +221,9 @@ fn guard_arguments(s: &mut Section) -> Vec<String> {
     args.push(gate(s, "%sk_is_left", "%pk_lo"));
     args.push(gate(s, "%sk_is_right", "%sk_right_hi"));
     args.push(gate(s, "%sk_is_right", "%sk_right_lo"));
-    args.push("%rec_is_left".into());
-    args.push(gate(s, "%rec_is_left", "%rec_ck_hi"));
-    args.push(gate(s, "%rec_is_left", "%rec_ck_lo"));
-    s.select("%rec_is_left", "%rec_ex", "0x00", "%rec_ex_sel");
-    s.select("%rec_is_left", "%rec_ey", "0x01", "%rec_ey_sel");
-    args.extend(["%rec_ex_sel".into(), "%rec_ey_sel".into()]);
-    args.push(gate(s, "%rec_is_right", "%rec_ca_hi"));
-    args.push(gate(s, "%rec_is_right", "%rec_ca_lo"));
-    args.push("%out_is_some".into());
-    for field in ["%out_nonce_hi", "%out_nonce_lo", "%out_color_hi", "%out_color_lo", "%out_value"] {
-        args.push(gate(s, "%out_is_some", field));
-    }
-    args.extend((0..RESERVED_LEN).map(|i| format!("%reserved_{i}")));
+    args.extend((0..RESERVED_LEN).map(|_| imm(Fr::from(0u64))));
     debug_assert_eq!(args.len(), GUARD_ARGS_LEN);
-    args.iter()
-        .map(|arg| {
-            if arg.starts_with('%') {
-                gate(s, "%guarded", arg)
-            } else {
-                arg.clone()
-            }
-        })
-        .collect()
-}
-
-/// The fields of the guarded circuit's reserved read, with `%reserved_i` in
-/// place of the values read.
-fn reserved_read_fields() -> Vec<String> {
-    let encode = |base: u64| {
-        let ops: Vec<Op<ResultModeGather, InMemoryDB>> = Cell_read!(
-            [Key::Value(ZSWAP_IDX_RESERVED.into())],
-            false,
-            (Fr, Fr, Fr, Fr)
-        )
-        .into_iter()
-        .collect();
-        let values: AlignedValue = (
-            Fr::from(base),
-            Fr::from(base + 1),
-            Fr::from(base + 2),
-            Fr::from(base + 3),
-        )
-        .into();
-        let mut fields = Vec::new();
-        for op in with_outputs(ops.into_iter(), [values].into_iter()) {
-            op.field_repr(&mut fields);
-        }
-        fields
-    };
-    let base = 0x5eed_0000_0000u64;
-    let (a, b) = (encode(base), encode(base + 0x100));
-    a.iter()
-        .zip(&b)
-        .map(|(x, y)| {
-            if x == y {
-                imm(*x)
-            } else {
-                let i = (0..RESERVED_LEN as u64)
-                    .find(|i| *x == Fr::from(base + i))
-                    .expect("a varying field is a reserved value");
-                format!("%reserved_{i}")
-            }
-        })
-        .collect()
+    args
 }
 
 /// The guard's `vk_id` the payload `%payload_{hi,lo}` encodes, as
@@ -306,112 +244,34 @@ fn payload_vk_id(s: &mut Section) {
     }
 }
 
-/// The guarded circuit's section: the type's descriptor, the guard's
-/// verification, the reserved read and the named output's disclosure.
-fn guarded_section(accept_all_vk_id: Fr) -> Section {
+/// The guarded circuit's section: the type's mode 1, version 1 descriptor,
+/// and the verification of the guard its payload names.
+fn guarded_section() -> Section {
     let mut s = Section::default();
-    type_preimage(&mut s);
-
-    s.input("%guarded");
-    s.boolean("%guarded");
+    type_preimage_inputs(&mut s);
     s.input32("%payload");
-    // The type with the descriptor, mode 2, version 1, whose payload is the
-    // guard's `vk_id`; the plain type without one. One flag decides both
-    // which type the coin has and which guard is verified.
-    let [in_hi, in_lo] = imm32(DERIVE_TOKEN_DOMAIN_SEP);
-    s.persistent_hash(
-        &[32, 32, 32, 1, 1, 32],
-        &[
-            in_hi,
-            in_lo,
-            "%ds_hi".into(),
-            "%ds_lo".into(),
-            "%ca_hi".into(),
-            "%ca_lo".into(),
-            imm(Fr::from(Descriptor::MODE_GUARD as u64)),
-            imm(Fr::from(Descriptor::VERSION_1 as u64)),
-            "%payload_hi".into(),
-            "%payload_lo".into(),
-        ],
-        "%guarded_type",
-    );
-    for half in ["hi", "lo"] {
-        s.select(
-            "%guarded",
-            &format!("%guarded_type_{half}"),
-            &format!("%plain_type_{half}"),
-            &format!("%type_{half}"),
-        );
-        s.op(json!({"op": "constrain_eq", "a": format!("%type_{half}"), "b": format!("%color_{half}")}));
-    }
-    payload_vk_id(&mut s);
-    s.select("%guarded", "%payload_vk_id", &imm(accept_all_vk_id), "%guard_vk_id");
-
-    // `recipient: Either<ShieldedAddress, ContractAddress>`.
-    s.input("%rec_is_left");
-    s.boolean("%rec_is_left");
-    s.input32("%rec_ck");
-    s.input("%rec_ex");
-    s.input("%rec_ey");
-    s.input32("%rec_ca");
-    // `output: Maybe<ShieldedCoinInfo>`.
-    s.input("%out_is_some");
-    s.boolean("%out_is_some");
-    s.input32("%out_nonce");
-    s.input32("%out_color");
-    s.input("%out_value");
-    s.bits("%out_value", 128);
     s.input("%factor");
+    derive_type(
+        &mut s,
+        &[
+            (1, &[imm(Fr::from(SpendRuleDescriptor::MODE_GUARD as u64))]),
+            (1, &[imm(Fr::from(SpendRuleDescriptor::VERSION_1 as u64))]),
+            (32, &["%payload_hi".into(), "%payload_lo".into()]),
+        ],
+    );
+    payload_vk_id(&mut s);
 
-    // The reserved inputs, which the ledger supplies.
-    for i in 0..RESERVED_LEN {
-        s.op(json!({"op": "public_input", "guard": null, "type": "Scalar<BLS12-381>", "output": format!("%reserved_{i}")}));
-    }
-    s.impact(reserved_read_fields());
-
-    // The guard, verified under a private key bound to the payload, or
-    // `ACCEPT_ALL`'s key, on the spend's arguments.
+    // The guard, verified under a private key bound to the payload, on the
+    // spend's arguments.
     let args = guard_arguments(&mut s);
     let mut instance = vec![imm(Fr::from(0u64))];
     instance.extend(args);
     s.op(json!({"op": "inner_proof", "guard": "0x01", "output": "%guard_proof"}));
     s.op(json!({"op": "assign_unbound_vk", "guard": "0x01", "k": GUARD_K, "nb_public_inputs": GUARD_PIS, "output": "%guard_vk"}));
-    s.op(json!({"op": "bind_vk", "guard": "0x01", "vk": "%guard_vk", "hash": "%guard_vk_id", "output": "%guard_key"}));
+    s.op(json!({"op": "bind_vk", "guard": "0x01", "vk": "%guard_vk", "hash": "%payload_vk_id", "output": "%guard_key"}));
     s.op(json!({"op": "prepare_verification", "guard": "0x01", "vk": "%guard_key", "instance": instance, "proof": "%guard_proof", "output": "%guard_acc"}));
     s.op(json!({"op": "randomize_accumulator", "input": "%guard_acc", "factor": "%factor", "output": "%spend_acc"}));
     s.op(json!({"op": "verify_accumulator", "input": "%spend_acc"}));
-
-    // The named output pays the recipient; its commitment is disclosed.
-    for half in ["hi", "lo"] {
-        s.select(
-            "%rec_is_left",
-            &format!("%rec_ck_{half}"),
-            &format!("%rec_ca_{half}"),
-            &format!("%rec_target_{half}"),
-        );
-    }
-    s.persistent_hash(
-        &[21, 32, 32, 16, 1, 32],
-        &[
-            format!("0x{}", hex::encode(CC_DOMAIN_SEP)),
-            "%out_nonce_hi".into(),
-            "%out_nonce_lo".into(),
-            "%out_color_hi".into(),
-            "%out_color_lo".into(),
-            "%out_value".into(),
-            "%rec_is_left".into(),
-            "%rec_target_hi".into(),
-            "%rec_target_lo".into(),
-        ],
-        "%out_com",
-    );
-    s.mul("%out_is_some", "%out_com_hi", "%out_com_hi_disclosed");
-    s.mul("%out_is_some", "%out_com_lo", "%out_com_lo_disclosed");
-    s.impact(vec![
-        "%out_is_some".into(),
-        "%out_com_hi_disclosed".into(),
-        "%out_com_lo_disclosed".into(),
-    ]);
     s
 }
 
@@ -440,23 +300,6 @@ fn spliced(section: Section) -> IrSource {
     }
     IrSource::load(serde_json::to_vec(&ir).expect("JSON").as_slice())
         .expect("the spliced spend circuit parses")
-}
-
-/// `ACCEPT_ALL`: a guard accepting everything, which exposes its arguments.
-pub fn accept_all_ir() -> IrSource {
-    let inputs: Vec<Value> = (0..GUARD_ARGS_LEN)
-        .map(|i| json!({"name": format!("%arg_{i}"), "type": "Scalar<BLS12-381>"}))
-        .collect();
-    let args: Vec<String> = (0..GUARD_ARGS_LEN).map(|i| format!("%arg_{i}")).collect();
-    let ir = json!({
-        "version": {"major": 4, "minor": 0},
-        "inputs": inputs,
-        "outputs": [],
-        "do_communications_commitment": false,
-        "instructions": [{"op": "impact", "guard": "0x01", "inputs": args}],
-        "inner": {"k": GUARD_K},
-    });
-    IrSource::load(serde_json::to_vec(&ir).expect("JSON").as_slice()).expect("ACCEPT_ALL parses")
 }
 
 /// An example guard, for tests: it exposes its arguments, as every guard
@@ -509,7 +352,7 @@ pub async fn prove_guard(
 }
 
 /// The proof preimage of a guard on `args`, for a guard that exposes its
-/// arguments, as `ACCEPT_ALL` does, with `private` its private witnesses.
+/// arguments, with `private` its private witnesses.
 pub fn guard_preimage(args: &[Fr], inputs: Vec<Fr>, private: Vec<Fr>) -> ProofPreimage {
     ProofPreimage {
         inputs,
@@ -524,36 +367,12 @@ pub fn guard_preimage(args: &[Fr], inputs: Vec<Fr>, private: Vec<Fr>) -> ProofPr
     }
 }
 
-/// `ACCEPT_ALL`'s published key.
-pub fn accept_all_vk() -> &'static VerifierKey {
-    static VK: OnceLock<VerifierKey> = OnceLock::new();
-    VK.get_or_init(|| {
-        serialize::tagged_deserialize(&mut &ACCEPT_ALL_VK_RAW[..])
-            .expect("the shipped ACCEPT_ALL key parses; regenerate it")
-    })
-}
-
-/// `ACCEPT_ALL`'s `vk_id`, which the guarded circuit fixes.
-pub fn accept_all_vk_id() -> Fr {
-    static ID: OnceLock<Fr> = OnceLock::new();
-    *ID.get_or_init(|| guard_vk_id(accept_all_vk()).expect("ACCEPT_ALL is a guard"))
-}
-
-/// The published proof of `ACCEPT_ALL` on all-zero arguments, which the
-/// guarded circuit verifies for a coin without a rule.
-pub fn accept_all_proof() -> GuardProof {
-    GuardProof {
-        verifier_key: accept_all_vk().original_bytes(),
-        proof: ACCEPT_ALL_PROOF_RAW.to_vec(),
-    }
-}
-
-/// A guard's `vk_id`, which a mode 2 descriptor's payload holds.
+/// A guard's `vk_id`, which a mode 1 descriptor's payload holds.
 pub fn guard_vk_id(vk: &VerifierKey) -> anyhow::Result<Fr> {
     zkir_v4::inner_circuit_vk_id(vk)
 }
 
-/// The mode 2, version 1 payload naming a guard: its `vk_id`, little-endian.
+/// The mode 1, version 1 payload naming a guard: its `vk_id`, little-endian.
 pub fn guard_payload(vk: &VerifierKey) -> anyhow::Result<HashOutput> {
     let bytes = guard_vk_id(vk)?.as_le_bytes();
     let mut payload = [0u8; 32];
@@ -566,7 +385,7 @@ pub fn spend_ir(guarded: bool) -> &'static IrSource {
     static PLAIN: OnceLock<IrSource> = OnceLock::new();
     static GUARDED: OnceLock<IrSource> = OnceLock::new();
     if guarded {
-        GUARDED.get_or_init(|| spliced(guarded_section(accept_all_vk_id())))
+        GUARDED.get_or_init(|| spliced(guarded_section()))
     } else {
         PLAIN.get_or_init(|| spliced(plain_section()))
     }
@@ -622,8 +441,7 @@ async fn spend_pk(
     params: &impl ParamsProverProvider,
 ) -> anyhow::Result<ProverKey<IrSource>> {
     static PLAIN: tokio::sync::OnceCell<ProverKey<IrSource>> = tokio::sync::OnceCell::const_new();
-    static GUARDED: tokio::sync::OnceCell<ProverKey<IrSource>> =
-        tokio::sync::OnceCell::const_new();
+    static GUARDED: tokio::sync::OnceCell<ProverKey<IrSource>> = tokio::sync::OnceCell::const_new();
     let cell = if guarded { &GUARDED } else { &PLAIN };
     cell.get_or_try_init(|| async {
         let (pk, vk) = spend_ir(guarded).keygen(params).await?;
@@ -759,34 +577,13 @@ mod tests {
     fn spend_circuits_parse() {
         for guarded in [false, true] {
             let ir = spliced(if guarded {
-                guarded_section(Fr::from(7u64))
+                guarded_section()
             } else {
                 plain_section()
             });
             assert_eq!(ir.inner_vk_slots(), guarded as usize);
             assert_eq!(ir.accumulator_count(), guarded as usize);
         }
-    }
-
-    /// Writes `zswap/static/accept-all.v4.{verifier,proof}`. Run, and
-    /// rebuild, before [`generate_spend_keys`]: the guarded circuit fixes
-    /// `ACCEPT_ALL`'s `vk_id`.
-    #[tokio::test]
-    #[ignore = "regenerates the shipped ACCEPT_ALL key and proof"]
-    async fn generate_accept_all() {
-        let ir = accept_all_ir();
-        let params = params();
-        let (pk, vk) = ir.keygen(&params).await.expect("ACCEPT_ALL keygen");
-        let args = vec![Fr::from(0u64); GUARD_ARGS_LEN];
-        let preimage = guard_preimage(&args, args.clone(), vec![]);
-        let (proof, _, _) = ir
-            .prove(StdRng::seed_from_u64(0xacce), &params, pk, &preimage)
-            .await
-            .expect("ACCEPT_ALL proves");
-        let mut vk_bytes = Vec::new();
-        serialize::tagged_serialize(&vk, &mut vk_bytes).unwrap();
-        write_static("accept-all.v4.verifier", &vk_bytes);
-        write_static("accept-all.v4.proof", &proof.bytes);
     }
 
     /// Writes `zswap/static/{plain,guarded}-spend.v4.verifier`, and prints

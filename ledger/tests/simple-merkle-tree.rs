@@ -111,6 +111,7 @@ async fn simple_merkle_tree() {
         )
         .unwrap();
         let call = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr,
             entry_point: b"store"[..].into(),
@@ -175,6 +176,7 @@ async fn simple_merkle_tree() {
             transcript.gas = transcript.gas * 1.2;
         }
         let call = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr,
             entry_point: b"check"[..].into(),
@@ -219,6 +221,7 @@ async fn simple_merkle_tree() {
     .unwrap();
     let tx = {
         let call = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr,
             entry_point: b"store"[..].into(),

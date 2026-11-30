@@ -138,9 +138,14 @@ circuit setTopic(newTopic: Opaque<"string">, newBeneficiary: ZswapCoinPublicKey)
   state = LedgerState.commit;
 }
 
+// The pot's token type is minted at genesis, under the all-zero contract
+// address and domain separator; the all-zero type has no preimage, so cannot be
+// spent under the custom spend logic MIP. `zkir-precompiles/micro-dao/buyIn.zkir`
+// inlines this type as a constant.
 circuit buyIn(coin: ShieldedCoinInfo): [] {
   assert(
-    coin.value == 100000 && coin.color == nativeToken(),
+    coin.value == 100000 &&
+      coin.color == tokenType(pad(32, ""), default<ContractAddress>),
     "Invalid buy-in");
   receiveShielded(disclose(coin));
   if(!potHasCoin) {

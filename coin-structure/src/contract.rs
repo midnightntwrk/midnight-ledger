@@ -12,7 +12,7 @@
 // limitations under the License.
 
 use crate::coin::{ShieldedTokenType, UnshieldedTokenType};
-use crate::custom_spend::SpendRule;
+use crate::custom_spend::SpendRuleDescriptor;
 use crate::hash_serde;
 use base_crypto::hash::{HashOutput, persistent_commit, persistent_hash};
 use base_crypto::repr::{BinaryHashRepr, MemWrite};
@@ -62,11 +62,15 @@ impl ContractAddress {
     /// it, since an address is the hash of its deploy.
     pub const GENESIS: ContractAddress = ContractAddress(HashOutput([0u8; 32]));
 
-    fn custom_token_type(&self, domain_sep: HashOutput, rule: &SpendRule) -> HashOutput {
+    fn custom_token_type(
+        &self,
+        domain_sep: HashOutput,
+        descriptor: Option<&SpendRuleDescriptor>,
+    ) -> HashOutput {
         let inner_domain_sep = HashOutput(*b"midnight:derive_token\0\0\0\0\0\0\0\0\0\0\0");
-        match rule.descriptor() {
-            // NOTE: The no-rule preimage must remain byte-identical to the
-            // pre-`SpendRule` derivation for existing token types to be
+        match descriptor {
+            // NOTE: The no-descriptor preimage must remain byte-identical to
+            // the pre-descriptor derivation for existing token types to be
             // preserved.
             None => persistent_commit(&(domain_sep, self.0), inner_domain_sep),
             // The descriptor is appended as its fixed-width bytes, unhashed.
@@ -85,13 +89,13 @@ impl ContractAddress {
     pub fn custom_shielded_token_type(
         &self,
         domain_sep: HashOutput,
-        rule: &SpendRule,
+        descriptor: Option<&SpendRuleDescriptor>,
     ) -> ShieldedTokenType {
-        ShieldedTokenType(self.custom_token_type(domain_sep, rule))
+        ShieldedTokenType(self.custom_token_type(domain_sep, descriptor))
     }
 
     pub fn custom_unshielded_token_type(&self, domain_sep: HashOutput) -> UnshieldedTokenType {
-        UnshieldedTokenType(self.custom_token_type(domain_sep, &SpendRule::Empty))
+        UnshieldedTokenType(self.custom_token_type(domain_sep, None))
     }
 }
 

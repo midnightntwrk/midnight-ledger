@@ -38,10 +38,10 @@ use base_crypto::cost_model::{FixedPoint, NormalizedCost};
 use base_crypto::data_provider::{self, MidnightDataProvider};
 use base_crypto::rng::SplittableRng;
 use base_crypto::time::{Duration, Timestamp};
-use coin_structure::custom_spend::ShieldedTokenPreimage;
 use coin_structure::coin::{
     Info as CoinInfo, NIGHT, ShieldedTokenType, TokenType, UnshieldedTokenType, UserAddress,
 };
+use coin_structure::custom_spend::ShieldedTokenTypePreimage;
 use derive_where::derive_where;
 use lazy_static::lazy_static;
 use onchain_runtime::context::BlockContext;
@@ -127,7 +127,7 @@ pub struct TestState<D: DB> {
     pub dust_key: DustSecretKey,
     /// The preimages of the shielded token types this wallet holds, learned
     /// privately, which spending their coins requires.
-    pub shielded_preimages: std::collections::HashMap<ShieldedTokenType, ShieldedTokenPreimage>,
+    pub shielded_preimages: std::collections::HashMap<ShieldedTokenType, ShieldedTokenTypePreimage>,
 
     pub mode: TestProcessingMode,
     pub past_state_window: VecDeque<ArenaHash<D::Hasher>>,
@@ -280,21 +280,11 @@ impl<D: DB> TestState<D> {
     pub fn rewards_shielded(
         &mut self,
         rng: &mut (impl Rng + CryptoRng),
-        preimage: ShieldedTokenPreimage,
+        preimage: ShieldedTokenTypePreimage,
         amount: u128,
     ) {
         let token = preimage.token_type();
         self.shielded_preimages.insert(token, preimage);
-        // The coin appears outside any mint, so record its type as the mint
-        // that issued it would have.
-        if preimage.contract_address == coin_structure::contract::ContractAddress::GENESIS {
-            self.ledger = self
-                .ledger
-                .with_genesis_shielded_types([&preimage])
-                .expect("a genesis type with a defined rule");
-        } else if preimage.rule.descriptor().is_some() {
-            self.ledger.zswap = Sp::new(self.ledger.zswap.add_guarded_type(token));
-        }
         let coin = CoinInfo {
             nonce: rng.r#gen(),
             value: amount,

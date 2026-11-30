@@ -90,10 +90,11 @@ async fn test_shielded_full_lifecycle() {
     // Initial test state with shielded rewards
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     const REWARDS_AMOUNT: u128 = 10_000_000_000;
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     let token = preimage.token_type();
     state.rewards_shielded(&mut rng, preimage, REWARDS_AMOUNT);
     state.give_fee_token(&mut rng, 100).await;
@@ -218,6 +219,7 @@ async fn test_shielded_full_lifecycle() {
     .unwrap();
 
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"depositShielded"[..].into(),
@@ -282,8 +284,7 @@ async fn test_shielded_full_lifecycle() {
     let coin_nul = new_coin.nullifier(&SenderEvidence::Contract(addr));
 
     // Create ZSwap input for existing pot
-    let pot_in =
-        ZswapInput::new_contract_owned(
+    let pot_in = ZswapInput::new_contract_owned(
         &mut rng,
         &pot,
         None,
@@ -295,8 +296,7 @@ async fn test_shielded_full_lifecycle() {
     .unwrap();
 
     // Create transient for new deposit (created and nullified in same tx)
-    let transient =
-        ZswapTransient::new_from_contract_owned_output(
+    let transient = ZswapTransient::new_from_contract_owned_output(
         &mut rng,
         &new_coin.qualify(0),
         None,
@@ -365,6 +365,7 @@ async fn test_shielded_full_lifecycle() {
     .unwrap();
 
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"depositShielded"[..].into(),
@@ -447,8 +448,7 @@ async fn test_shielded_full_lifecycle() {
         withdraw_coin.commitment(&Recipient::User(state.zswap_keys.coin_public_key()));
     let change_com = change_coin.commitment(&Recipient::Contract(addr));
 
-    let pot_in =
-        ZswapInput::new_contract_owned(
+    let pot_in = ZswapInput::new_contract_owned(
         &mut rng,
         &pot,
         None,
@@ -537,6 +537,7 @@ async fn test_shielded_full_lifecycle() {
     .unwrap();
 
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"withdrawShielded"[..].into(),

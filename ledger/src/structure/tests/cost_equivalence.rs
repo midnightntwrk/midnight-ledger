@@ -412,7 +412,11 @@ fn old_estimated_tx_size(tx: &Tx) -> usize {
             .map(|o| o.spend_counts())
             .chain(stx.fallible_coins.iter().map(|o| o.1.spend_counts()))
             .fold((0, 0), |(p, g), (dp, dg)| (p + dp, g + dg));
-        (plain, guarded, stx.outputs().count() + stx.transients().count())
+        (
+            plain,
+            guarded,
+            stx.outputs().count() + stx.transients().count(),
+        )
     } else {
         (0, 0, 0)
     };

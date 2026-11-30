@@ -46,10 +46,11 @@ pub fn zswap_ledger(c: &mut Criterion) {
     let mut zswap_local_state = ZswapLocalState::<InMemoryDB>::new();
     let keys = SecretKeys::from_rng_seed(&mut rng);
     let zswap_state: ZswapLedgerState<InMemoryDB> = ZswapLedgerState::new();
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        OsRng.r#gen(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: OsRng.r#gen(),
+        descriptor: None,
+    };
     let coin = CoinInfo {
         nonce: OsRng.r#gen(),
         type_: preimage.token_type(),

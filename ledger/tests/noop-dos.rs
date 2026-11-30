@@ -142,6 +142,7 @@ async fn noop_dos() {
         .unwrap();
     let mut tx = {
         let call = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr,
             entry_point: b"count"[..].into(),

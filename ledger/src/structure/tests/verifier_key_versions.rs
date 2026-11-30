@@ -93,6 +93,7 @@ fn verify(
         fallible_transcript: None,
         communication_commitment: Fr::default(),
         proof: proof.clone(),
+        shielded_token_type_preimages: Default::default(),
     };
     <ProofMarker as ProofKind<InMemoryDB>>::proof_verify(
         op,

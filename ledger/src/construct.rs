@@ -32,6 +32,7 @@ use base_crypto::cost_model::RunningCost;
 use base_crypto::fab::AlignedValue;
 use base_crypto::time::Timestamp;
 use coin_structure::contract::ContractAddress;
+use coin_structure::custom_spend::ShieldedTokenTypePreimage;
 use itertools::Itertools;
 use onchain_runtime::context::{Effects, QueryContext, QueryResults};
 use onchain_runtime::error::TranscriptRejected;
@@ -47,6 +48,7 @@ use std::ops::Deref;
 use storage::Storable;
 use storage::arena::Sp;
 use storage::db::DB;
+use storage::storage::Map;
 use transient_crypto::commitment::PedersenRandomness;
 use transient_crypto::curve::Fr;
 use transient_crypto::fab::{AlignedValueExt, ValueReprAlignedValue};
@@ -240,6 +242,7 @@ impl<S: SignatureKind<D>, D: DB>
                 communication_commitment_rand: call.communication_commitment_rand,
                 key_location: call.key_location.clone(),
                 inner_proofs: call.inner_proofs.clone(),
+                shielded_token_type_preimages: call.shielded_token_type_preimages.clone(),
             })
             .collect::<Vec<_>>();
         let fallible_effects = prototypes
@@ -527,6 +530,9 @@ pub struct PrePartitionContractCall<D: DB> {
     pub communication_commitment_rand: Fr,
     pub key_location: KeyLocation,
     pub inner_proofs: Vec<InnerProofWitness>,
+    /// The preimage of every shielded token type the transcripts move into
+    /// or out of a public balance.
+    pub shielded_token_type_preimages: Vec<ShieldedTokenTypePreimage>,
 }
 
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
@@ -551,6 +557,9 @@ pub struct ContractCallPrototype<D: DB> {
     pub communication_commitment_rand: Fr,
     pub key_location: KeyLocation,
     pub inner_proofs: Vec<InnerProofWitness>,
+    /// The preimage of every shielded token type the transcripts move into
+    /// or out of a public balance.
+    pub shielded_token_type_preimages: Vec<ShieldedTokenTypePreimage>,
 }
 
 pub trait ContractCallExt<D: DB> {
@@ -642,6 +651,7 @@ impl<D: DB> ContractCall<ProofPreimageMarker, D> {
             fallible_transcript: fallible_transcript.map(Sp::new),
             communication_commitment,
             proof,
+            shielded_token_type_preimages: Map::new(),
         }
     }
 }
@@ -667,6 +677,11 @@ impl<S: SignatureKind<D>, D: DB> Intent<S, ProofPreimageMarker, PedersenRandomne
             fallible_transcript: call.fallible_public_transcript.map(|x| Sp::new(x)),
             communication_commitment,
             proof,
+            shielded_token_type_preimages: call
+                .shielded_token_type_preimages
+                .iter()
+                .map(|preimage| (preimage.token_type(), *preimage))
+                .collect(),
         };
         // We add the call:
         // - Directly before the first call *claimed* by it

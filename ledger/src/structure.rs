@@ -18,7 +18,6 @@ use crate::dust::DUST_SPEND_PROOF_SIZE;
 use crate::dust::DustActionsSigningEnvelope;
 use crate::dust::{DustActions, DustParameters, DustState, INITIAL_DUST_PARAMETERS};
 use crate::error::FeeCalculationError;
-use crate::error::GenesisShieldedTypeError;
 use crate::error::InvariantViolation;
 use crate::error::MalformedTransaction;
 use crate::utils::OptionEnvelope;
@@ -38,7 +37,7 @@ use coin_structure::coin::PublicAddress;
 use coin_structure::coin::UserAddress;
 use coin_structure::coin::{Commitment, Nonce, ShieldedTokenType, TokenType, UnshieldedTokenType};
 use coin_structure::contract::ContractAddress;
-use coin_structure::custom_spend::ShieldedTokenPreimage;
+use coin_structure::custom_spend::ShieldedTokenTypePreimage;
 use derive_where::derive_where;
 use fake::Dummy;
 use introspection_derive::Introspection;
@@ -1377,8 +1376,8 @@ fn effect_set_sizes<D: DB>(eff: &Effects<D>) -> [(usize, usize); 9] {
         ),
         (
             eff.shielded_mints.size(),
-            // Mint keys are variable-length (domain separator plus spend
-            // rule); charge for the largest key present.
+            // Mint keys are variable-length (domain separator plus any
+            // descriptor); charge for the largest key present.
             eff.shielded_mints
                 .iter()
                 .map(|kv| Serializable::serialized_size(&*kv.0))
@@ -3009,6 +3008,7 @@ impl rand::distributions::Distribution<ContractCall<(), InMemoryDB>>
             fallible_transcript: None,   // rng.r#gen(), TODO WG
             communication_commitment: rng.r#gen(),
             proof: (),
+            shielded_token_type_preimages: Map::new(),
         }
     }
 }
@@ -3026,6 +3026,10 @@ pub struct ContractCall<P: ProofKind<D>, D: DB> {
 
     pub communication_commitment: Fr,
     pub proof: P::Proof,
+    /// The preimage of every shielded token type the call's transcripts move
+    /// into or out of a public balance, keyed by the type it derives. It is
+    /// outside the call's proof.
+    pub shielded_token_type_preimages: Map<ShieldedTokenType, ShieldedTokenTypePreimage, D>,
 }
 tag_enforcement_test!(ContractCall<(), InMemoryDB>);
 
@@ -3042,6 +3046,10 @@ impl<P: ProofKind<D>, D: DB> Debug for ContractCall<P, D> {
             .entry(&Symbol("fallible_transcript"), &self.fallible_transcript)
             .entry(&Symbol("communication_commitment"), &Symbol("<commitment>"))
             .entry(&Symbol("proof"), &Symbol("<proof>"))
+            .entry(
+                &Symbol("shielded_token_type_preimages"),
+                &self.shielded_token_type_preimages,
+            )
             .finish()
     }
 }
@@ -3126,6 +3134,7 @@ impl<P: ProofKind<D>, D: DB> ContractCall<P, D> {
             fallible_transcript: self.fallible_transcript.clone(),
             communication_commitment: self.communication_commitment,
             proof: (),
+            shielded_token_type_preimages: self.shielded_token_type_preimages.clone(),
         }
     }
 }
@@ -3779,7 +3788,7 @@ impl<D: DB> Default for UtxoState<D> {
 #[derive(Storable)]
 #[derive_where(Clone, Debug, PartialEq, Eq)]
 #[storable(db = D)]
-#[tag = "ledger-state[v20]"]
+#[tag = "ledger-state[v19]"]
 #[must_use]
 pub struct LedgerState<D: DB> {
     pub network_id: String,
@@ -3853,37 +3862,6 @@ impl<D: DB> LedgerState<D> {
         };
         result.check_night_balance_invariant()?;
         Ok(result)
-    }
-
-    /// Records the shielded types a genesis state mints, from the preimages
-    /// genesis publishes for them: every guarded one joins the guarded
-    /// types, as a contract mint's would, so no public balance takes it.
-    ///
-    /// A genesis state minting shielded coins must call this with the
-    /// preimage of every type it mints. Genesis mints under the all-zero
-    /// contract address, and only rules the ledger defines.
-    pub fn with_genesis_shielded_types<'a>(
-        &self,
-        preimages: impl IntoIterator<Item = &'a ShieldedTokenPreimage>,
-    ) -> Result<Self, GenesisShieldedTypeError> {
-        let mut zswap = (*self.zswap).clone();
-        for preimage in preimages {
-            if preimage.contract_address != ContractAddress::GENESIS {
-                return Err(GenesisShieldedTypeError::NotGenesisAddress(
-                    preimage.contract_address,
-                ));
-            }
-            if !preimage.rule.is_defined() {
-                return Err(GenesisShieldedTypeError::UndefinedSpendRule(preimage.rule));
-            }
-            if preimage.rule.descriptor().is_some() {
-                zswap = zswap.add_guarded_type(preimage.token_type());
-            }
-        }
-        Ok(LedgerState {
-            zswap: Sp::new(zswap),
-            ..self.clone()
-        })
     }
 
     pub fn state_hash(&self) -> ArenaHash<D::Hasher> {
@@ -3969,45 +3947,6 @@ pub(crate) mod tests {
         params.limits.block_limits.read_time = CostDuration::from_picoseconds(1);
         params.dust.night_dust_ratio = 3 * (SPECKS_PER_DUST / STARS_PER_NIGHT) as u64 / 4;
         assert!(params.min_claimable_rewards() > u64::MAX as u128);
-    }
-
-    #[test]
-    fn genesis_records_its_guarded_types() {
-        use coin_structure::custom_spend::{Descriptor, SpendRule};
-        let state = LedgerState::<InMemoryDB>::new("local-test");
-        let guarded = ShieldedTokenPreimage::genesis(
-            HashOutput([1u8; 32]),
-            SpendRule::guard(HashOutput([2u8; 32])),
-        );
-        let unguarded = ShieldedTokenPreimage::genesis(HashOutput([1u8; 32]), SpendRule::Empty);
-        let state = state
-            .with_genesis_shielded_types([&guarded, &unguarded])
-            .expect("genesis types under the genesis address");
-        assert!(state.zswap.is_guarded_type(&guarded.token_type()));
-        assert!(!state.zswap.is_guarded_type(&unguarded.token_type()));
-
-        let contract = ShieldedTokenPreimage {
-            contract_address: ContractAddress(HashOutput([3u8; 32])),
-            ..guarded
-        };
-        assert_eq!(
-            state.with_genesis_shielded_types([&contract]).err(),
-            Some(GenesisShieldedTypeError::NotGenesisAddress(
-                contract.contract_address
-            ))
-        );
-        let undefined = ShieldedTokenPreimage {
-            rule: SpendRule::Descriptor(Descriptor {
-                mode: Descriptor::MODE_CONTRACT_CALL,
-                version: 1,
-                payload: HashOutput([2u8; 32]),
-            }),
-            ..guarded
-        };
-        assert_eq!(
-            state.with_genesis_shielded_types([&undefined]).err(),
-            Some(GenesisShieldedTypeError::UndefinedSpendRule(undefined.rule))
-        );
     }
 
     #[test]

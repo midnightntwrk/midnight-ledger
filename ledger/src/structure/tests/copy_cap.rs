@@ -67,6 +67,7 @@ fn deploys(states: u32, entries: u32, repeats: u32, deleted: u64) -> Tx {
         })),
         communication_commitment: Fr::from(0u64),
         proof: (),
+        shielded_token_type_preimages: Default::default(),
     })));
     let intent = Intent {
         guaranteed_unshielded_offer: None,

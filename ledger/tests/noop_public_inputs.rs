@@ -45,6 +45,7 @@ fn call_with_program(program: Vec<VmOp>) -> Call {
         fallible_transcript: None,
         communication_commitment: Default::default(),
         proof: (),
+        shielded_token_type_preimages: Default::default(),
     }
 }
 

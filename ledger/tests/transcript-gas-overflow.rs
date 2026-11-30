@@ -69,6 +69,7 @@ fn call(
         Segment::Fallible => (None, Some(t)),
     };
     ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: rng.r#gen(),
         entry_point: b"run"[..].into(),

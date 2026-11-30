@@ -388,6 +388,7 @@ impl<D: DB> ContractCall<ProofPreimageMarker, D> {
             fallible_transcript: fallible_transcript.clone().map(Sp::new),
             communication_commitment: self.communication_commitment,
             proof: self.proof.clone(),
+            shielded_token_type_preimages: self.shielded_token_type_preimages.clone(),
         };
 
         let proof = match &self.proof {
@@ -424,6 +425,7 @@ impl<D: DB> ContractCall<ProofPreimageMarker, D> {
             fallible_transcript: fallible_transcript.map(Sp::new),
             communication_commitment: self.communication_commitment,
             proof,
+            shielded_token_type_preimages: self.shielded_token_type_preimages.clone(),
         })
     }
 }

@@ -25,9 +25,9 @@
 
 use base_crypto::hash::HashOutput;
 use base_crypto::rng::SplittableRng;
-use coin_structure::coin::{Commitment, Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo};
+use coin_structure::coin::{Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo};
 use coin_structure::contract::ContractAddress;
-use coin_structure::custom_spend::{ShieldedTokenPreimage, SpendRule};
+use coin_structure::custom_spend::{ShieldedTokenTypePreimage, SpendRuleDescriptor};
 use coin_structure::transfer::SenderEvidence;
 use lazy_static::lazy_static;
 use midnight_ledger::error::MalformedTransaction;
@@ -51,9 +51,7 @@ use transient_crypto::hash::transient_hash;
 use transient_crypto::proofs::{DeferredAccumulator, Proof, VerifierKey, Zkir};
 use zswap::error::{MalformedOffer, OfferCreationFailed};
 use zswap::spend_ir::{guard_payload, prove_guard, prove_spend_unchecked, secret_key_guard_ir};
-use zswap::{
-    GUARD_ARGS_LEN, GuardProof, GuardedSpend, Input, Offer, Output, SpendRecipient, guard_args,
-};
+use zswap::{GUARD_ARGS_LEN, GuardProof, Input, Offer, Output, guard_args};
 
 lazy_static! {
     static ref RESOLVER: Resolver = test_resolver("");
@@ -73,9 +71,9 @@ impl Guard {
         Guard { ir, vk }
     }
 
-    /// The mode 2 spend rule naming this guard: its `vk_id`.
-    fn rule(&self) -> SpendRule {
-        SpendRule::guard(guard_payload(&self.vk).expect("a guard key"))
+    /// The mode 1 descriptor naming this guard: its `vk_id`.
+    fn descriptor(&self) -> SpendRuleDescriptor {
+        SpendRuleDescriptor::guard(guard_payload(&self.vk).expect("a guard key"))
     }
 
     /// A guard proof with `sk` on `args`, if the guard accepts `sk`.
@@ -89,11 +87,9 @@ impl Guard {
 
 /// How a test spends its coin.
 enum Spend<'a> {
-    /// Through the plain circuit.
-    Plain,
-    /// Through the guarded circuit, with no guard proof.
+    /// With no guard proof.
     Unproven,
-    /// Through the guarded circuit, with a proof of `guard` by the holder of
+    /// With a proof of `guard` by the holder of
     /// `sk`, on the spend's arguments, or with `tamper`, on other ones.
     Guarded {
         guard: &'a Guard,
@@ -120,7 +116,10 @@ enum Outcome {
 type PreTx = Transaction<Signature, ProofPreimageMarker, PedersenRandomness, InMemoryDB>;
 
 /// The state's coin of the type `preimage` derives.
-fn coin_of(state: &TestState<InMemoryDB>, preimage: &ShieldedTokenPreimage) -> QualifiedCoinInfo {
+fn coin_of(
+    state: &TestState<InMemoryDB>,
+    preimage: &ShieldedTokenTypePreimage,
+) -> QualifiedCoinInfo {
     let token = preimage.token_type();
     *state
         .zswap
@@ -140,7 +139,7 @@ fn coin_of(state: &TestState<InMemoryDB>, preimage: &ShieldedTokenPreimage) -> Q
 async fn spend_to_self_offer(
     state: &TestState<InMemoryDB>,
     rng: &mut StdRng,
-    preimage: &ShieldedTokenPreimage,
+    preimage: &ShieldedTokenTypePreimage,
     spend: Spend<'_>,
 ) -> Result<PreTx, OfferCreationFailed> {
     let coin = coin_of(state, preimage);
@@ -149,34 +148,26 @@ async fn spend_to_self_offer(
         value: coin.value,
         type_: coin.type_,
     };
-    // A self-transfer declares the spender's own address, and names the
-    // output paying it.
-    let recipient = SpendRecipient::User {
-        coin_key: state.zswap_keys.coin_public_key(),
-        encryption_key: state.zswap_keys.enc_public_key(),
-    };
-    let guarded = |guard| GuardedSpend {
-        recipient,
-        output: Some(new_coin),
-        guard,
-    };
-    let guarded = match spend {
-        Spend::Plain => None,
-        Spend::Unproven => Some(guarded(None)),
+    let guard = match spend {
+        Spend::Unproven => None,
         Spend::Guarded { guard, sk, tamper } => {
             let sender = SenderEvidence::User(Cow::Borrowed(&state.zswap_keys.coin_secret_key));
-            let mut args = guard_args(&coin, &sender, &recipient, Some(&new_coin));
+            let mut args = guard_args(&coin, &sender);
             assert_eq!(args.len(), GUARD_ARGS_LEN);
             if tamper {
                 args[0] = args[0] + Fr::from(1u64);
             }
-            Some(guarded(guard.prove(&mut rng.split(), &args, sk).await))
+            Some(
+                guard
+                    .prove(&mut rng.split(), &args, sk)
+                    .await
+                    .expect("the guard accepts its holder's key"),
+            )
         }
     };
-    let (_, input) =
-        state
-            .zswap
-            .spend(rng, &state.zswap_keys, &coin, Some(0), preimage, guarded)?;
+    let (_, input) = state
+        .zswap
+        .spend(rng, &state.zswap_keys, &coin, Some(0), preimage, guard)?;
     let output = Output::new(
         rng,
         &new_coin,
@@ -221,7 +212,7 @@ fn outcome(
 async fn spend_to_self(
     state: &mut TestState<InMemoryDB>,
     rng: &mut StdRng,
-    preimage: &ShieldedTokenPreimage,
+    preimage: &ShieldedTokenTypePreimage,
     spend: Spend<'_>,
 ) -> Outcome {
     let tx = match spend_to_self_offer(state, rng, preimage, spend).await {
@@ -249,18 +240,18 @@ async fn guarded_spend_requires_guard_proof() {
     // The preimages of both token types, as the spender learns them privately.
     let contract_address = ContractAddress(HashOutput(rng.r#gen()));
     let domain_sep = HashOutput(rng.r#gen());
-    let unguarded = ShieldedTokenPreimage {
+    let unguarded = ShieldedTokenTypePreimage {
         domain_sep,
         contract_address,
-        rule: SpendRule::Empty,
+        descriptor: None,
     };
-    let guarded = ShieldedTokenPreimage {
-        rule: guard.rule(),
+    let guarded = ShieldedTokenTypePreimage {
+        descriptor: Some(guard.descriptor()),
         ..unguarded
     };
     assert_eq!(
         unguarded.token_type(),
-        contract_address.custom_shielded_token_type(domain_sep, &SpendRule::Empty)
+        contract_address.custom_shielded_token_type(domain_sep, None)
     );
     assert_ne!(unguarded.token_type(), guarded.token_type());
 
@@ -269,23 +260,15 @@ async fn guarded_spend_requires_guard_proof() {
     state.rewards_shielded(&mut rng, guarded, 1_000);
 
     // Control: the same spend of an unguarded token is accepted.
-    let res = spend_to_self(&mut state, &mut rng, &unguarded, Spend::Plain).await;
+    let res = spend_to_self(&mut state, &mut rng, &unguarded, Spend::Unproven).await;
     assert!(
         matches!(res, Outcome::Accepted),
         "an ordinary spend of an unguarded token must be accepted: {res:?}"
     );
 
     // The owner holds the coin's zswap key, but not the guard's secret key,
-    // and supplies no guard proof: no honest wallet builds either spend. (A
+    // and supplies no guard proof: no honest wallet builds the spend. (A
     // dishonest one is the subject of `ledger_refuses_forged_guarded_spends`.)
-    let res = spend_to_self(&mut state, &mut rng, &guarded, Spend::Plain).await;
-    assert!(
-        matches!(
-            res,
-            Outcome::NotConstructed(OfferCreationFailed::GuardedSpendRequired(_))
-        ),
-        "a plain spend of a guarded token must be refused: {res:?}"
-    );
     let res = spend_to_self(&mut state, &mut rng, &guarded, Spend::Unproven).await;
     assert!(
         matches!(
@@ -304,10 +287,10 @@ async fn guarded_spend_with_guard_proof() {
     let other_sk: Fr = rng.r#gen();
     let other_guard = Guard::setup(other_sk).await;
 
-    let guarded = ShieldedTokenPreimage {
+    let guarded = ShieldedTokenTypePreimage {
         domain_sep: HashOutput(rng.r#gen()),
         contract_address: ContractAddress(HashOutput(rng.r#gen())),
-        rule: guard.rule(),
+        descriptor: Some(guard.descriptor()),
     };
 
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
@@ -400,10 +383,10 @@ async fn ledger_refuses_forged_guarded_spends() {
     let mut rng = StdRng::seed_from_u64(0x6a80);
     let holder_sk: Fr = rng.r#gen();
     let guard = Guard::setup(holder_sk).await;
-    let guarded = ShieldedTokenPreimage {
+    let guarded = ShieldedTokenTypePreimage {
         domain_sep: HashOutput(rng.r#gen()),
         contract_address: ContractAddress(HashOutput(rng.r#gen())),
-        rule: guard.rule(),
+        descriptor: Some(guard.descriptor()),
     };
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     state.rewards_shielded(&mut rng, guarded, 1_000);
@@ -492,20 +475,8 @@ async fn ledger_refuses_forged_guarded_spends() {
     assert_refused(
         &mut state,
         &plain,
-        "names no output",
-        "a guarded proof claiming the plain circuit",
-    );
-
-    // The honest proof, naming another output than the one it disclosed.
-    let renamed = with_input(&honest, |input| Input {
-        named_output: Some(Sp::new(Commitment(HashOutput([7u8; 32])))),
-        ..input.clone()
-    });
-    assert_refused(
-        &mut state,
-        &renamed,
         "Invalid outer proof",
-        "a renamed output",
+        "a guarded proof claiming the plain circuit",
     );
 
     // Control: the honest spend itself is accepted.

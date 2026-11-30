@@ -517,10 +517,11 @@ async fn balanced_utxos_1_intent() {
     // Initial states
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     const REWARDS_AMOUNT: u128 = 5_000_000_000;
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     state.rewards_shielded(&mut rng, preimage, REWARDS_AMOUNT);
     state.give_fee_token(&mut rng, 25).await;
 
@@ -591,6 +592,7 @@ async fn balanced_utxos_1_intent() {
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
@@ -751,10 +753,11 @@ async fn intents_cannot_balance_across_segments() {
     // Initial states
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     const REWARDS_AMOUNT: u128 = 5_000_000_000;
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     state.rewards_shielded(&mut rng, preimage, REWARDS_AMOUNT);
     state.give_fee_token(&mut rng, 25).await;
 
@@ -811,6 +814,7 @@ async fn intents_cannot_balance_across_segments() {
     .unwrap();
     assert!(transcripts_1[0].1.is_none());
     let call_1 = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
@@ -908,6 +912,7 @@ async fn intents_cannot_balance_across_segments() {
     .unwrap();
     assert!(transcripts_2[0].1.is_none());
     let call_2 = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
@@ -1035,10 +1040,11 @@ async fn causality_check_sanity_check() {
     // Initial states
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     const REWARDS_AMOUNT: u128 = 5_000_000_000;
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     state.rewards_shielded(&mut rng, preimage, REWARDS_AMOUNT);
     state.give_fee_token(&mut rng, 25).await;
 
@@ -1110,6 +1116,7 @@ async fn causality_check_sanity_check() {
         .clone()
         .unwrap();
     let call_1 = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
@@ -1222,6 +1229,7 @@ async fn causality_check_sanity_check() {
         .clone()
         .unwrap();
     let call_2 = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
@@ -1345,10 +1353,11 @@ async fn imbalanced_utxos_1_intent() {
     // Initial states
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     const REWARDS_AMOUNT: u128 = 5_000_000_000;
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     state.rewards_shielded(&mut rng, preimage, REWARDS_AMOUNT);
     state.give_fee_token(&mut rng, 25).await;
 
@@ -1419,6 +1428,7 @@ async fn imbalanced_utxos_1_intent() {
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
@@ -1540,10 +1550,11 @@ async fn imbalanced_utxos_1_intent_fallible() {
     // Initial states
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
     const REWARDS_AMOUNT: u128 = 5_000_000_000;
-    let preimage = coin_structure::custom_spend::ShieldedTokenPreimage::genesis(
-        Default::default(),
-        Default::default(),
-    );
+    let preimage = coin_structure::custom_spend::ShieldedTokenTypePreimage {
+        contract_address: coin_structure::contract::ContractAddress::GENESIS,
+        domain_sep: Default::default(),
+        descriptor: None,
+    };
     state.rewards_shielded(&mut rng, preimage, REWARDS_AMOUNT);
     state.give_fee_token(&mut rng, 25).await;
 
@@ -1614,6 +1625,7 @@ async fn imbalanced_utxos_1_intent_fallible() {
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
@@ -2258,6 +2270,7 @@ async fn setup() -> (
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        shielded_token_type_preimages: vec![],
         inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),

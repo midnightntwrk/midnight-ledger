@@ -131,6 +131,7 @@ async fn fallible() {
         .unwrap();
     let tx = {
         let call = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr,
             entry_point: b"count"[..].into(),
@@ -171,6 +172,7 @@ async fn fallible() {
     println!(":: Part 3: Duplicate count");
     let tx = {
         let call = ContractCallPrototype {
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![],
             address: addr,
             entry_point: b"count"[..].into(),

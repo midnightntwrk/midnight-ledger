@@ -369,19 +369,19 @@ impl ZswapLocalState {
         coin: JsValue,
         segment: Option<u16>,
         preimage: JsValue,
-        guarded: Option<JsValue>,
+        guard: Option<JsValue>,
         _ttl: Option<Date>,
     ) -> Result<JsValue, JsError> {
         let coin: QualifiedCoinInfo = value_to_qualified_shielded_coininfo(coin)?;
-        let preimage = crate::custom_spend::value_to_shielded_token_preimage(preimage)?;
-        let guarded = crate::custom_spend::value_to_guarded_spend(guarded)?;
+        let preimage = crate::custom_spend::value_to_shielded_token_type_preimage(preimage)?;
+        let guard = crate::custom_spend::value_to_guard_proof(guard)?;
         let (succ, inp) = self.0.spend(
             &mut OsRng,
             &secret_keys.try_into()?,
             &coin,
             segment,
             &preimage,
-            guarded,
+            guard,
         )?;
         let succ = JsValue::from(ZswapLocalState(succ));
         let inp = JsValue::from(ZswapInput::from(inp));
@@ -399,12 +399,12 @@ impl ZswapLocalState {
         segment: Option<u16>,
         output: &ZswapOutput,
         preimage: JsValue,
-        guarded: Option<JsValue>,
+        guard: Option<JsValue>,
         _ttl: Option<Date>,
     ) -> Result<JsValue, JsError> {
         let coin: QualifiedCoinInfo = value_to_qualified_shielded_coininfo(coin)?;
-        let preimage = crate::custom_spend::value_to_shielded_token_preimage(preimage)?;
-        let guarded = crate::custom_spend::value_to_guarded_spend(guarded)?;
+        let preimage = crate::custom_spend::value_to_shielded_token_type_preimage(preimage)?;
+        let guard = crate::custom_spend::value_to_guard_proof(guard)?;
         let (succ, tra) = self.0.spend_from_output(
             &mut OsRng,
             &secret_keys.try_into()?,
@@ -412,7 +412,7 @@ impl ZswapLocalState {
             segment,
             output.clone().try_into()?,
             &preimage,
-            guarded,
+            guard,
         )?;
         let succ = JsValue::from(ZswapLocalState(succ));
         let tra = JsValue::from(ZswapTransient::from(tra));

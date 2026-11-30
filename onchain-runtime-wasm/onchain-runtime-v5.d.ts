@@ -539,15 +539,15 @@ export function decodeQualifiedShieldedCoinInfo(coin: {
 
 /**
  * Derives the raw {@link RawTokenType} associated with a particular
- * {@link DomainSeparator} and contract, and optionally a custom spend rule
- * (hex-encoded tagged serialization of a `SpendRule`, `spend-rule[v1]`).
- * Omitting `spend_rule` derives the token type with the empty spend rule,
- * matching the historical derivation; a rule appends its fixed-width
- * descriptor (`mode ‖ version ‖ payload`) to the derivation preimage.
- * Shielded types minted under a rule other than mode 2, version 1 are
- * refused by the ledger.
+ * {@link DomainSeparator} and contract, and optionally a spend rule
+ * descriptor (hex-encoded tagged serialization of a `SpendRuleDescriptor`,
+ * `spend-rule-descriptor[v1]`). Omitting `descriptor` derives the token type
+ * with no descriptor, matching the historical derivation; a descriptor
+ * appends its fixed-width bytes (`mode ‖ version ‖ payload`) to the
+ * derivation preimage. The ledger refuses shielded mints with any
+ * descriptor other than mode 1, version 1.
  */
-export function rawTokenType(domain_sep: DomainSeparator, contract: ContractAddress, spend_rule?: string): RawTokenType;
+export function rawTokenType(domain_sep: DomainSeparator, contract: ContractAddress, descriptor?: string): RawTokenType;
 
 /**
  * Samples a uniform contract address, for use in testing

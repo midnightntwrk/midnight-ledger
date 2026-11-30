@@ -97,8 +97,9 @@ pub(crate) fn transaction(r: &Recipe) -> Tx {
                             bytes_deleted: rng.gen_range(0..100),
                         },
                         effects: Effects {
-                            shielded_mints: (0..rng.gen_range(0..4u8))
-                                .fold(HashMap::new(), |m, i| {
+                            shielded_mints: (0..rng.gen_range(0..4u8)).fold(
+                                HashMap::new(),
+                                |m, i| {
                                     m.insert(
                                         onchain_runtime::context::ShieldedMintKey(
                                             HashOutput([i; 32]),
@@ -106,7 +107,8 @@ pub(crate) fn transaction(r: &Recipe) -> Tx {
                                         ),
                                         1,
                                     )
-                                }),
+                                },
+                            ),
                             unshielded_outputs: (0..rng.gen_range(0..3u8)).fold(
                                 HashMap::new(),
                                 |m, i| {
@@ -142,6 +144,7 @@ pub(crate) fn transaction(r: &Recipe) -> Tx {
                         fallible_transcript: (!guaranteed || rng.r#gen()).then_some(transcript),
                         communication_commitment: Fr::from(0u64),
                         proof: (),
+                        shielded_token_type_preimages: Default::default(),
                     }))
                 }
                 1 => ContractAction::Deploy(Sp::new(ContractDeploy {

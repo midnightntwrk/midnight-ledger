@@ -1375,7 +1375,6 @@ impl<D: DB> LedgerState<D> {
     ) -> Result<GuaranteedApplyResult<D>, TransactionInvalid<D>> {
         match &tx.inner {
             Transaction::Standard(stx) => {
-                self.public_balance_check(stx)?;
                 let (state, deferred_events) =
                     self.apply_section(stx, tx.hash, tx.fees, 0, context)?;
                 debug!(
@@ -1423,17 +1422,6 @@ impl<D: DB> LedgerState<D> {
                 }
             }
         }
-    }
-
-    /// Refuses the whole transaction if any call's public-balance effects
-    /// name a guarded shielded type, in any segment, fallible or not: a
-    /// guarded type as the state records them, or as the transaction itself
-    /// mints with a descriptor.
-    fn public_balance_check<S: SignatureKind<D>, P: ProofKind<D>, B: Storable<D>>(
-        &self,
-        stx: &StandardTransaction<S, P, B, D>,
-    ) -> Result<(), TransactionInvalid<D>> {
-        crate::custom_spend::CallRules::of(stx).check_public_balances(&self.zswap)
     }
 
     fn apply_actions<P: ProofKind<D>>(
@@ -1518,14 +1506,6 @@ impl<D: DB> LedgerState<D> {
                             }
                             res =
                                 res.update_index(call.address, results.context.state, new_balance);
-                            // A mint with a descriptor adds the type it mints
-                            // to the guarded types.
-                            for token_type in crate::custom_spend::guarded_mints(
-                                call.address,
-                                &transcript.effects,
-                            ) {
-                                res.zswap = Sp::new(res.zswap.add_guarded_type(token_type));
-                            }
                         }
                     } else {
                         warn!(?call.address, "contract not present");

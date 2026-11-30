@@ -1,1 +1,1 @@
-((contract-address[v2],entry-point,option(contract-transcript[v5]),option(contract-transcript[v5]),fr-bls,()))
+((contract-address[v2],entry-point,option(contract-transcript[v5]),option(contract-transcript[v5]),fr-bls,(),mpt-map(shielded-token-type[v1],shielded-token-type-preimage[v1],size-annotation)))

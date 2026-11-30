@@ -637,7 +637,9 @@ pub fn unshielded_balance_lt_ops<D: DB>(
         Op::Idx {
             cached: true,
             push_path: false,
-            path: vec![Key::Value(expect_checked(token_type_av))].try_into().unwrap(),
+            path: vec![Key::Value(expect_checked(token_type_av))]
+                .try_into()
+                .unwrap(),
         },
         // Push amount to compare
         Op::Push {

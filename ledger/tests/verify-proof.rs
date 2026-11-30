@@ -223,6 +223,7 @@ async fn contract_call_verifying_an_inner_proof() {
             output: ().into(),
             communication_commitment_rand: rng.r#gen(),
             key_location: KeyLocation(Cow::Borrowed(OUTER_KEY)),
+            shielded_token_type_preimages: vec![],
             inner_proofs: vec![InnerProofWitness::Direct(inner.proof.clone())],
         };
         let pre_tx = Transaction::from_intents(

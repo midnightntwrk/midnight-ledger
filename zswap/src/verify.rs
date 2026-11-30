@@ -197,28 +197,21 @@ impl<D: DB> Input<Proof, D> {
                 )));
             }
         };
-        if !guarded && self.named_output.is_some() {
-            return Err(MalformedOffer::InvalidProof(anyhow::anyhow!(
-                "a plain spend names no output"
-            )));
-        }
         crate::spend_ir::spend_vk(guarded)
             .verify(
                 &PARAMS_VERIFIER,
                 &self.proof,
-                self.spend_statement(segment, guarded).into_iter(),
+                self.spend_statement(segment).into_iter(),
             )
             .map_err(MalformedOffer::InvalidProof)
     }
 }
 
 impl<P: Storable<D>, D: DB> Input<P, D> {
+    /// The spend's statement, which both spend circuits share: today's spend
+    /// transcript.
     #[cfg(feature = "proof-verifying")]
-    pub(crate) fn spend_statement(
-        &self,
-        segment: u16,
-        guarded: bool,
-    ) -> Vec<transient_crypto::curve::Fr> {
+    pub(crate) fn spend_statement(&self, segment: u16) -> Vec<transient_crypto::curve::Fr> {
         let mut prog = Vec::new();
         prog.extend::<[Op<ResultModeGather, InMemoryDB>; 6]>(HistoricMerkleTree_check_root!(
             [Key::Value(ZSWAP_IDX_MERKLE_TREE.into())],
@@ -242,37 +235,19 @@ impl<P: Storable<D>, D: DB> Input<P, D> {
             )),
             None => prog.push(Op::Noop { n: CADDR_OP_LEN }),
         }
-        let mut outputs = vec![true.into()];
-        if guarded {
-            prog.extend(Cell_read!(
-                [Key::Value(crate::construct::ZSWAP_IDX_RESERVED.into())],
-                false,
-                (Fr, Fr, Fr, Fr)
-            ));
-            outputs.push(crate::construct::reserved_value());
-        }
-        let mut statement = vec![0.into()];
-        for op in with_outputs(prog.into_iter(), outputs.into_iter()) {
-            op.field_repr(&mut statement);
-        }
-        if guarded {
-            statement.extend(crate::construct::named_output_fields(
-                self.named_output.as_deref(),
-            ));
-        }
-        let mut tail: Vec<Op<ResultModeGather, InMemoryDB>> = Vec::new();
-        tail.extend(Cell_read!(
+        prog.extend(Cell_read!(
             [Key::Value(ZSWAP_IDX_SEGMENT.into())],
             false,
             u16
         ));
-        tail.extend(Cell_write!(
+        prog.extend(Cell_write!(
             [Key::Value(ZSWAP_IDX_VALUE_COM.into())],
             false,
             (Fr, Fr),
             self.value_commitment.0
         ));
-        for op in with_outputs(tail.into_iter(), [segment.into()].into_iter()) {
+        let mut statement = vec![0.into()];
+        for op in with_outputs(prog.into_iter(), [true.into(), segment.into()].into_iter()) {
             op.field_repr(&mut statement);
         }
         statement
@@ -388,51 +363,6 @@ impl<D: DB> Transient<(), D> {
     }
 }
 
-/// Each named output is an output or transient of the offer, named by no
-/// other input or transient. Linear in the offer's distinct nodes, as an
-/// offer can repeat one input many times over.
-fn named_outputs_check<P: Storable<D>, D: DB>(offer: &Offer<P, D>) -> Result<(), MalformedOffer> {
-    let named: Vec<(coin_structure::coin::Commitment, u128)> = offer
-        .inputs
-        .distinct_values()
-        .into_iter()
-        .filter_map(|(i, n)| i.named_output.as_deref().map(|com| (*com, n)))
-        .chain(
-            offer
-                .transient
-                .distinct_values()
-                .into_iter()
-                .filter_map(|(t, n)| t.named_output.as_deref().map(|com| (*com, n))),
-        )
-        .collect();
-    if named.is_empty() {
-        return Ok(());
-    }
-    let outputs: std::collections::HashSet<coin_structure::coin::Commitment> = offer
-        .outputs
-        .distinct_values()
-        .into_iter()
-        .map(|(o, _)| o.coin_com)
-        .chain(
-            offer
-                .transient
-                .distinct_values()
-                .into_iter()
-                .map(|(t, _)| t.coin_com),
-        )
-        .collect();
-    let mut seen = std::collections::HashSet::new();
-    for (com, n) in named {
-        if !outputs.contains(&com) {
-            return Err(MalformedOffer::NamedOutputNotInOffer(com));
-        }
-        if n > 1 || !seen.insert(com) {
-            return Err(MalformedOffer::NamedOutputNamedTwice(com));
-        }
-    }
-    Ok(())
-}
-
 #[allow(unstable_name_collisions)] // is_sorted method by the same name works the same.
 fn offer_well_formed_common<P: Ord + Storable<D>, D: DB>(
     offer: &Offer<P, D>,
@@ -449,7 +379,6 @@ fn offer_well_formed_common<P: Ord + Storable<D>, D: DB>(
         warn!("Zswap offer not in normal form");
         return Err(MalformedOffer::NotNormalized);
     }
-    named_outputs_check(offer)?;
     let com_unit: Pedersen = Pedersen(EmbeddedGroupAffine::identity());
     let io_com = offer
         .inputs
