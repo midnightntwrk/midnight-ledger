@@ -16,11 +16,13 @@ use base_crypto::rng::SplittableRng;
 use base_crypto::time::Timestamp;
 use lazy_static::lazy_static;
 use midnight_ledger::construct::{ContractCallPrototype, PreTranscript, partition_transcripts};
-use midnight_ledger::structure::{ContractDeploy, INITIAL_PARAMETERS, Transaction};
+use midnight_ledger::structure::{
+    ContractDeploy, INITIAL_PARAMETERS, PROOF_SIZE, ProofVersioned, Transaction,
+};
 use midnight_ledger::test_utilities::{Resolver, TestState, contract_operation, test_resolver};
 use midnight_ledger::test_utilities::{test_intents, tx_prove};
 use midnight_ledger::verify::WellFormedStrictness;
-use midnight_ledger_v9 as midnight_ledger;
+use midnight_ledger_v10 as midnight_ledger;
 use onchain_runtime::context::QueryContext;
 use onchain_runtime::ops::{Key, Op, key};
 use onchain_runtime::program_fragments::{
@@ -30,6 +32,7 @@ use onchain_runtime::result_mode::{ResultModeGather, ResultModeVerify};
 use onchain_runtime::state::{ContractState, StateValue, stval};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
+use serialize::Serializable;
 use std::borrow::Cow;
 use storage::arena::Sp;
 use storage::db::{DB, InMemoryDB};
@@ -111,6 +114,7 @@ async fn simple_merkle_tree() {
         )
         .unwrap();
         let call = ContractCallPrototype {
+            inner_proofs: vec![],
             address: addr,
             entry_point: b"store"[..].into(),
             op: store_op.clone(),
@@ -135,6 +139,14 @@ async fn simple_merkle_tree() {
         let tx = tx_prove(rng.split(), &pre_tx, &RESOLVER).await.unwrap();
         tx.well_formed(&state.ledger, strictness, Timestamp::from_secs(0))
             .unwrap();
+        if cfg!(feature = "proving") {
+            let (_, call) = tx.calls().next().expect("the store call");
+            assert_eq!(
+                call.proof.serialized_size(),
+                ProofVersioned::V2(transient_crypto_2::proofs::Proof(vec![0; PROOF_SIZE]))
+                    .serialized_size()
+            );
+        }
         tx
     };
     // dbg!(&tx);
@@ -174,6 +186,7 @@ async fn simple_merkle_tree() {
             transcript.gas = transcript.gas * 1.2;
         }
         let call = ContractCallPrototype {
+            inner_proofs: vec![],
             address: addr,
             entry_point: b"check"[..].into(),
             op: check_op.clone(),
@@ -217,6 +230,7 @@ async fn simple_merkle_tree() {
     .unwrap();
     let tx = {
         let call = ContractCallPrototype {
+            inner_proofs: vec![],
             address: addr,
             entry_point: b"store"[..].into(),
             op: store_op.clone(),

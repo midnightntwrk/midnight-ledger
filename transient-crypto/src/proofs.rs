@@ -18,14 +18,20 @@
 use crate::curve::{Fr, outer};
 use base_crypto::hash::{HashOutput, persistent_hash};
 use derive_where::derive_where;
+use group::GroupEncoding;
+use group::ff::{Field, PrimeField};
+use group::prime::PrimeCurveAffine;
 use lazy_static::lazy_static;
 use lru::LruCache;
-use midnight_curves::Bls12;
+use midnight_circuits::types::Instantiable;
+use midnight_circuits::verifier::{Accumulator, AssignedAccumulator, Msm, Point};
+use midnight_curves::{Bls12, CurveAffine};
 use midnight_proofs::{
+    poly::PolynomialLabel,
     poly::kzg::params::{ParamsKZG, ParamsVerifierKZG},
     utils::SerdeFormat,
 };
-use midnight_zk_stdlib::{MidnightVK, Relation};
+use midnight_zk_stdlib::{KZG, MidnightVK, Relation};
 #[cfg(feature = "proptest")]
 use proptest::arbitrary::Arbitrary;
 #[cfg(feature = "proptest")]
@@ -38,6 +44,7 @@ use serialize::{
 };
 #[cfg(feature = "proptest")]
 use serialize::{NoStrategy, simple_arbitrary};
+use std::collections::BTreeMap;
 use std::hash::{Hash, Hasher};
 use std::io::Write;
 use std::io::{self, Read};
@@ -90,10 +97,15 @@ impl AsRef<ParamsKZG<Bls12>> for ParamsProver {
 impl ParamsProver {
     /// Reads the prover parameters from a data stream
     pub fn read<R: Read>(mut reader: R) -> io::Result<Self> {
-        Ok(ParamsProver(Arc::new(ParamsKZG::read_custom(
+        Ok(ParamsProver(Arc::new(ParamsKZG::read(
             &mut reader,
             SerdeFormat::RawBytesUnchecked,
         )?)))
+    }
+
+    /// Writes the prover parameters in the format [`ParamsProver::read`] reads
+    pub fn write<W: Write>(&self, mut writer: W) -> io::Result<()> {
+        self.0.write(&mut writer, SerdeFormat::RawBytesUnchecked)
     }
 
     pub(crate) fn as_verifier(&self) -> ParamsVerifier {
@@ -109,7 +121,7 @@ pub const VERIFIER_MAX_DEGREE: u8 = 14;
 
 /// Parameters used for verifying with the `KZG` commitment scheme
 #[derive(Clone)]
-pub struct ParamsVerifier(Arc<ParamsVerifierKZG<Bls12>>);
+pub struct ParamsVerifier(pub(crate) Arc<ParamsVerifierKZG<Bls12>>);
 
 impl ParamsVerifier {
     /// Reads in verifier parameters
@@ -129,12 +141,33 @@ lazy_static! {
 }
 
 /// A zero-knowledge proof.
+///
+/// `bytes` is the raw PLONK proof produced by midnight-zk. `accumulators` are
+/// the pairing checks its circuit deferred to the verifier, in the order the
+/// circuit exposes them as public inputs.
 #[cfg_attr(feature = "proptest", derive(Arbitrary))]
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serializable, Storable)]
 #[storable(base)]
-#[tag = "proof[v5]"]
-pub struct Proof(pub Vec<u8>);
+#[tag = "proof[v6]"]
+pub struct Proof {
+    /// The raw PLONK proof bytes.
+    pub bytes: Vec<u8>,
+    /// Deferred KZG accumulators, as many as the verifier key expects.
+    pub accumulators: Vec<DeferredAccumulator>,
+}
 tag_enforcement_test!(Proof);
+
+impl Proof {
+    /// Builds a proof from just the PLONK bytes, with no accumulators. Use for
+    /// circuits that defer no pairing checks, and for mock or erased proofs
+    /// that are never verified.
+    pub fn from_bytes(bytes: Vec<u8>) -> Self {
+        Self {
+            bytes,
+            accumulators: Vec::new(),
+        }
+    }
+}
 
 /// A prover key, used for creating proofs.
 #[derive(Clone)]
@@ -236,10 +269,10 @@ pub(crate) enum InnerProverKey<T: Zkir> {
 
 impl<T: Zkir + Tagged> Tagged for ProverKey<T> {
     fn tag() -> Cow<'static, str> {
-        Cow::Owned(format!("prover-key[v7]({})", T::tag()))
+        Cow::Owned(format!("prover-key[v8]({})", T::tag()))
     }
     fn tag_unique_factor() -> String {
-        format!("prover-key[v7]({})", T::tag())
+        format!("prover-key[v8]({})", T::tag())
     }
 }
 
@@ -359,39 +392,280 @@ impl<T: Zkir> Deserializable for ProverKey<T> {
     }
 }
 
+/// Number of public-input field elements occupied by one fully-collapsed,
+/// single-point-per-side accumulator: two points and two scalars, encoded as
+/// field elements per the [`Instantiable`] impl of [`AssignedAccumulator`].
+pub fn accumulator_pi_len() -> usize {
+    <AssignedAccumulator<Bls12> as Instantiable<outer::Scalar>>::as_public_input(&Accumulator::<
+        Bls12,
+    >::trivial(
+        &[]
+    ))
+    .len()
+}
+
+/// Reconstructs a single-point-per-side accumulator from its public-input
+/// encoding (`lhs_point || lhs_scalar || rhs_point || rhs_scalar`).
+///
+/// `None` on a wrong field count, or a side whose point fields do not decode to
+/// a curve point in the prime-order subgroup. Does not check that the
+/// accumulator is collapsed.
+fn reconstruct_accumulator(fields: &[outer::Scalar]) -> Option<Accumulator<Bls12>> {
+    if fields.len() != accumulator_pi_len() {
+        return None;
+    }
+    let reconstruct_side = |side: &[outer::Scalar]| -> Option<Msm<Bls12>> {
+        let (point_fields, scalar) = side.split_at(side.len() - 1);
+        let base = decode_point(point_fields)?;
+        Some(Msm::new(
+            &[Point::Variable(base.into())],
+            &[scalar[0]],
+            &[PolynomialLabel::NoLabel],
+        ))
+    };
+    let half = fields.len() / 2;
+    let lhs = reconstruct_side(&fields[..half])?;
+    let rhs = reconstruct_side(&fields[half..])?;
+    Some(Accumulator::new(lhs, rhs))
+}
+
+/// Decodes a point from midnight-circuits' public-input encoding of an
+/// emulated G1 point: the limbs of `x - 1`, then of `y - 1`, packed into as
+/// many native field elements as fit, then an identity flag. midnight-circuits
+/// only builds its own decoder for testing.
+///
+/// Lenient: callers must re-encode the result and compare.
+fn decode_point(fields: &[outer::Scalar]) -> Option<outer::Affine> {
+    use midnight_circuits::field::foreign::params::FieldEmulationParams;
+    type Params = midnight_curves::G1Projective;
+
+    let (is_id, coords) = fields.split_last()?;
+    if *is_id == outer::Scalar::ONE {
+        return Some(outer::Affine::identity());
+    }
+    let log2_base = <Params as FieldEmulationParams<outer::Scalar, outer::Base>>::LOG2_BASE;
+    let bits_per_field = (outer::Scalar::CAPACITY / log2_base) * log2_base;
+    let shift = (0..bits_per_field).fold(outer::Base::ONE, |acc, _| acc.double());
+    let coord = |packed: &[outer::Scalar]| -> outer::Base {
+        let from_scalar = |f: &outer::Scalar| {
+            // Little-endian bytes of a value below the scalar modulus, which
+            // is below the base modulus.
+            f.to_repr()
+                .as_ref()
+                .iter()
+                .rev()
+                .fold(outer::Base::ZERO, |acc, byte| {
+                    (0..8).fold(acc, |acc, _| acc.double()) + outer::Base::from(*byte as u64)
+                })
+        };
+        packed
+            .iter()
+            .rev()
+            .fold(outer::Base::ZERO, |acc, f| acc * shift + from_scalar(f))
+            + outer::Base::ONE
+    };
+    if coords.len() % 2 != 0 {
+        return None;
+    }
+    let (x, y) = coords.split_at(coords.len() / 2);
+    Option::from(outer::Affine::from_xy(coord(x), coord(y)))
+        .filter(|p: &outer::Affine| bool::from(p.is_on_curve()))
+}
+
+/// A deferred KZG accumulator: a pairing check a proof's circuit left to its
+/// verifier.
+///
+/// Only two points, because that is all one carries: an exposed accumulator has
+/// been through `resolve_fixed_bases` and `collapse`, leaving each side a single
+/// base whose scalar is constrained to one. The scalars are regenerated by
+/// [`as_public_input`](Self::as_public_input) rather than stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeferredAccumulator {
+    /// The left-hand side point.
+    pub lhs: outer::Affine,
+    /// The right-hand side point.
+    pub rhs: outer::Affine,
+}
+
+impl DeferredAccumulator {
+    /// The compressed encoding of both points.
+    fn to_bytes(self) -> [u8; 2 * outer::POINT_BYTES] {
+        let mut out = [0u8; 2 * outer::POINT_BYTES];
+        out[..outer::POINT_BYTES].copy_from_slice(self.lhs.to_bytes().as_ref());
+        out[outer::POINT_BYTES..].copy_from_slice(self.rhs.to_bytes().as_ref());
+        out
+    }
+
+    /// Rebuilds the accumulator midnight-circuits works with, restoring the
+    /// scalars that `collapse` had set to one.
+    fn to_accumulator(self) -> Accumulator<Bls12> {
+        let side = |p: outer::Affine| {
+            Msm::new(
+                &[Point::Variable(p.into())],
+                &[outer::Scalar::ONE],
+                &[PolynomialLabel::NoLabel],
+            )
+        };
+        Accumulator::new(side(self.lhs), side(self.rhs))
+    }
+
+    /// `None` unless `acc` is collapsed and fixed-base-resolved: one base per
+    /// side, its scalar one, and no fixed bases left.
+    pub(crate) fn new(acc: &Accumulator<Bls12>) -> Option<Self> {
+        let side = |msm: Msm<Bls12>| -> Option<outer::Affine> {
+            let (bases, scalars) = (msm.bases(), msm.scalars());
+            if bases.len() != 1 || scalars.len() != 1 || scalars[0] != outer::Scalar::ONE {
+                return None;
+            }
+            match &bases[0] {
+                Point::Variable(p) => Some((*p).into()),
+                Point::Fixed => None,
+            }
+        };
+        Some(DeferredAccumulator {
+            lhs: side(acc.lhs())?,
+            rhs: side(acc.rhs())?,
+        })
+    }
+
+    /// Whether the accumulator satisfies its pairing check.
+    pub fn check(self, params: &ParamsVerifier) -> bool {
+        self.to_accumulator().check(&params.0, &BTreeMap::new())
+    }
+
+    /// The public-input encoding a circuit exposing the accumulator constrains,
+    /// which the verifier prepends to its own statement.
+    pub fn as_public_input(self) -> Vec<outer::Scalar> {
+        <AssignedAccumulator<Bls12> as Instantiable<outer::Scalar>>::as_public_input(
+            &self.to_accumulator(),
+        )
+    }
+
+    /// Inverse of [`as_public_input`](Self::as_public_input).
+    pub fn from_public_input(fields: &[outer::Scalar]) -> Option<Self> {
+        let acc = Self::new(&reconstruct_accumulator(fields)?)?;
+        // `decode_point` is lenient; only the canonical encoding round-trips.
+        (acc.as_public_input() == fields).then_some(acc)
+    }
+}
+
+// Ordered and hashed by the wire encoding: the points have no ordering of their
+// own, and `Proof` needs both to sit in the ledger's storage types.
+impl Ord for DeferredAccumulator {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.to_bytes().cmp(&other.to_bytes())
+    }
+}
+
+impl PartialOrd for DeferredAccumulator {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Hash for DeferredAccumulator {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.to_bytes().hash(state)
+    }
+}
+
+impl Tagged for DeferredAccumulator {
+    fn tag() -> Cow<'static, str> {
+        Cow::Borrowed("deferred-accumulator")
+    }
+    fn tag_unique_factor() -> String {
+        "deferred-accumulator".into()
+    }
+}
+tag_enforcement_test!(DeferredAccumulator);
+
+impl Serializable for DeferredAccumulator {
+    fn serialize(&self, writer: &mut impl Write) -> Result<(), io::Error> {
+        writer.write_all(&self.to_bytes())
+    }
+    fn serialized_size(&self) -> usize {
+        2 * outer::POINT_BYTES
+    }
+}
+
+impl Deserializable for DeferredAccumulator {
+    fn deserialize(reader: &mut impl Read, _recursion_depth: u32) -> Result<Self, io::Error> {
+        let mut buf = [0u8; 2 * outer::POINT_BYTES];
+        reader.read_exact(&mut buf)?;
+        let point = |bytes: &[u8]| -> Result<outer::Affine, io::Error> {
+            let mut repr = <outer::Affine as GroupEncoding>::Repr::default();
+            repr.as_mut().copy_from_slice(bytes);
+            Option::<outer::Affine>::from(outer::Affine::from_bytes(&repr)).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "accumulator point is not on the curve, or outside the prime-order subgroup",
+                )
+            })
+        };
+        Ok(DeferredAccumulator {
+            lhs: point(&buf[..outer::POINT_BYTES])?,
+            rhs: point(&buf[outer::POINT_BYTES..])?,
+        })
+    }
+}
+
+#[cfg(feature = "proptest")]
+impl Arbitrary for DeferredAccumulator {
+    type Parameters = ();
+    type Strategy = proptest::strategy::BoxedStrategy<Self>;
+
+    fn arbitrary_with((): Self::Parameters) -> Self::Strategy {
+        use proptest::prelude::*;
+        // Scaled from the generator rather than built from bytes, so every
+        // value lands in the subgroup, as deserialization insists on.
+        any::<(u64, u64)>()
+            .prop_map(|(a, b)| {
+                let g = <midnight_curves::G1Projective as group::Group>::generator();
+                DeferredAccumulator {
+                    lhs: (g * outer::Scalar::from(a)).into(),
+                    rhs: (g * outer::Scalar::from(b)).into(),
+                }
+            })
+            .boxed()
+    }
+}
+
 /// A verifier key, used for checking proofs.
 #[derive(Debug, Storable)]
 #[storable(base)]
-pub struct VerifierKey(Arc<Mutex<InnerVerifierKey>>);
+pub struct VerifierKey {
+    /// How many [`DeferredAccumulator`]s a proof against this key carries.
+    /// Parsed from the first four bytes of the key's raw bytes, which are
+    /// this count in little-endian, followed by the zk-stdlib key.
+    accumulators: u32,
+    key: Arc<Mutex<InnerVerifierKey>>,
+}
 
 #[cfg(feature = "proptest")]
 simple_arbitrary!(VerifierKey);
 
 impl Tagged for VerifierKey {
     fn tag() -> Cow<'static, str> {
-        Cow::Borrowed("verifier-key[v7]")
+        Cow::Borrowed("verifier-key[v8]")
     }
     fn tag_unique_factor() -> String {
-        "verifier-key[v7]".into()
+        "verifier-key[v8]".into()
     }
 }
 tag_enforcement_test!(VerifierKey);
 
 impl Distribution<VerifierKey> for Standard {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> VerifierKey {
+        let accumulators: u32 = rng.gen_range(0..4);
         let size: u8 = rng.r#gen();
         let mut bytes = Vec::with_bounded_capacity(size as usize);
         rng.fill_bytes(&mut bytes);
-        VerifierKey(Arc::new(Mutex::new(InnerVerifierKey::Uninitialized(bytes))))
-    }
-}
-
-impl From<MidnightVK> for VerifierKey {
-    fn from(vk: MidnightVK) -> Self {
-        let mut raw = Vec::new();
-        vk.write(&mut raw, SerdeFormat::Processed)
-            .expect("in-memory serialize");
-        VerifierKey(Arc::new(Mutex::new(InnerVerifierKey::Initialized(vk, raw))))
+        let mut raw = accumulators.to_le_bytes().to_vec();
+        raw.extend(bytes);
+        VerifierKey {
+            accumulators,
+            key: Arc::new(Mutex::new(InnerVerifierKey::Uninitialized(raw))),
+        }
     }
 }
 
@@ -405,12 +679,15 @@ pub(crate) enum InnerVerifierKey {
     /// serialization stays a function of the value and does not change when a
     /// key is initialized in place (initialization is shared across clones via
     /// the `Arc<Mutex>`).
-    Initialized(MidnightVK, Vec<u8>),
+    Initialized(MidnightVK<KZG>, Vec<u8>),
 }
 
 impl Clone for VerifierKey {
     fn clone(&self) -> Self {
-        Self(self.0.clone())
+        VerifierKey {
+            accumulators: self.accumulators,
+            key: self.key.clone(),
+        }
     }
 }
 
@@ -430,9 +707,19 @@ impl Deserializable for VerifierKey {
                 ),
             ));
         }
-        Ok(Self(Arc::new(Mutex::new(InnerVerifierKey::Uninitialized(
-            buf,
-        )))))
+        let accumulators = buf
+            .first_chunk::<4>()
+            .map(|count| u32::from_le_bytes(*count))
+            .ok_or_else(|| {
+                std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "verifier key too short for its accumulator count",
+                )
+            })?;
+        Ok(VerifierKey {
+            accumulators,
+            key: Arc::new(Mutex::new(InnerVerifierKey::Uninitialized(buf))),
+        })
     }
 }
 
@@ -510,6 +797,34 @@ impl Serializable for VerifierKey {
 }
 
 impl VerifierKey {
+    /// Wraps a key for a circuit whose proofs carry `accumulators` deferred
+    /// accumulators.
+    pub fn new(vk: MidnightVK<KZG>, accumulators: u32) -> Self {
+        let mut raw = accumulators.to_le_bytes().to_vec();
+        vk.write(&mut raw, SerdeFormat::Processed)
+            .expect("in-memory serialize");
+        VerifierKey {
+            accumulators,
+            key: Arc::new(Mutex::new(InnerVerifierKey::Initialized(vk, raw))),
+        }
+    }
+
+    /// How many deferred accumulators a proof against this key carries.
+    pub fn accumulators(&self) -> u32 {
+        self.accumulators
+    }
+
+    fn check_accumulator_count(&self, proof: &Proof) -> Result<(), VerifyingError> {
+        if proof.accumulators.len() != self.accumulators as usize {
+            return Err(anyhow::anyhow!(
+                "proof carries {} accumulators, but its key expects {}",
+                proof.accumulators.len(),
+                self.accumulators
+            ));
+        }
+        Ok(())
+    }
+
     /// Initializes the lazy verifier key
     pub fn init(&self) -> Result<(), VerifyingError> {
         self.force_init()?;
@@ -518,8 +833,8 @@ impl VerifierKey {
 
     // warning! This grabs the lock! Make sure to drop the result before re-running!
     #[allow(dead_code)] // Some features don't try to initialize
-    pub(crate) fn force_init(&self) -> Result<MidnightVK, VerifyingError> {
-        let mut mutex = self.0.lock().expect("mutex is not poisoned");
+    pub(crate) fn force_init(&self) -> Result<MidnightVK<KZG>, VerifyingError> {
+        let mut mutex = self.key.lock().expect("mutex is not poisoned");
         let data = match &*mutex {
             InnerVerifierKey::Initialized(key, _) => {
                 return Ok(key.clone());
@@ -529,7 +844,9 @@ impl VerifierKey {
             }
             InnerVerifierKey::Uninitialized(data) => data.clone(),
         };
-        let mut slice: &[u8] = &data;
+        let mut slice: &[u8] = data
+            .get(4..)
+            .ok_or_else(|| anyhow::anyhow!("verifier key too short for its accumulator count"))?;
         let vk = MidnightVK::read(&mut slice, SerdeFormat::Processed)
             .map_err(|_| anyhow::anyhow!("problem reading the verifier key"))?;
         // Reject keys with unconsumed trailing bytes: two encodings must not map
@@ -543,7 +860,7 @@ impl VerifierKey {
     }
 
     fn inner_serialize<W: std::io::Write>(&self, mut writer: W) -> std::io::Result<()> {
-        match &*self.0.lock().expect("mutex is not poisoned") {
+        match &*self.key.lock().expect("mutex is not poisoned") {
             InnerVerifierKey::Uninitialized(data) | InnerVerifierKey::Invalid(data) => {
                 writer.write_all(data)
             }
@@ -553,7 +870,7 @@ impl VerifierKey {
 
     /// Returns the original raw bytes, preserved even after initialization.
     pub fn original_bytes(&self) -> Vec<u8> {
-        match &*self.0.lock().expect("mutex is not poisoned") {
+        match &*self.key.lock().expect("mutex is not poisoned") {
             InnerVerifierKey::Uninitialized(data) | InnerVerifierKey::Invalid(data) => data.clone(),
             InnerVerifierKey::Initialized(_, original) => original.clone(),
         }
@@ -566,23 +883,51 @@ impl VerifierKey {
         proof: &Proof,
         statement: F,
     ) -> Result<(), VerifyingError> {
+        self.check_accumulator_count(proof)?;
         let vk = self.force_init()?;
-        let pi = statement.map(|f| f.0).collect::<Vec<_>>();
+
+        // The accumulators travel on the proof rather than in the statement;
+        // the circuit's public inputs are both, accumulators first.
+        let mut pi: Vec<outer::Scalar> = proof
+            .accumulators
+            .iter()
+            .flat_map(|acc| acc.as_public_input())
+            .collect();
+        pi.extend(statement.map(|f| f.0));
         trace!(statement = ?pi, "verifying proof against statement");
-        midnight_zk_stdlib::verify::<DummyRelation, TranscriptHash>(
-            &params.0, &vk, &pi, None, &proof.0,
+        midnight_zk_stdlib::verify::<DummyRelation, TranscriptHash, KZG>(
+            &params.0,
+            &vk,
+            &pi,
+            None,
+            &proof.bytes,
         )
-        .map_err(|_| anyhow::anyhow!("Invalid proof"))
+        .map_err(|_| anyhow::anyhow!("Invalid outer proof"))?;
+
+        for acc in proof.accumulators.iter() {
+            if !acc.check(params) {
+                return Err(anyhow::anyhow!("accumulator failed pairing check"));
+            }
+        }
+
+        Ok(())
     }
 
     /// Mocks the checking of a proof against a statement
     ///
     /// We do this by running a number of CPU burn cycles calculated to be approximately
-    /// equivalent in time-taken to real proof verification
+    /// equivalent in time-taken to real proof verification, including the
+    /// pairing check that [`verify`](Self::verify) performs on each accumulator.
     #[cfg(feature = "mock-verify")]
-    pub fn mock_verify<F: Iterator<Item = Fr>>(&self, statement: F) -> Result<(), VerifyingError> {
-        let pi_len = statement.count();
-        crate::mock_verify::mock_verify_for(pi_len)
+    pub fn mock_verify<F: Iterator<Item = Fr>>(
+        &self,
+        proof: &Proof,
+        statement: F,
+    ) -> Result<(), VerifyingError> {
+        self.check_accumulator_count(proof)?;
+        let acc_len = accumulator_pi_len();
+        let pi_len = statement.count() + proof.accumulators.len() * acc_len;
+        crate::mock_verify::mock_verify_for(pi_len, proof.accumulators.len())
     }
 
     /// Checks a sequence of proofs against their corresponding statements and verifier keys
@@ -599,17 +944,34 @@ impl VerifierKey {
         let mut vks = vec![];
         let mut pis = vec![];
         let mut proofs = vec![];
+        let mut acc_blocks_per_proof: Vec<Vec<DeferredAccumulator>> = vec![];
 
         for (vk, proof, stmt) in parts.into_iter() {
-            let pi = stmt.map(|f| f.0).collect::<Vec<_>>();
+            vk.check_accumulator_count(proof)?;
+            let mut pi: Vec<outer::Scalar> = proof
+                .accumulators
+                .iter()
+                .flat_map(|acc| acc.as_public_input())
+                .collect();
+            pi.extend(stmt.map(|f| f.0));
             let vk = vk.force_init()?;
             vks.push(vk);
             pis.push(pi);
-            proofs.push(proof.0.clone());
+            proofs.push(proof.bytes.clone());
+            acc_blocks_per_proof.push(proof.accumulators.clone());
         }
 
-        batch_verify::<TranscriptHash>(&params.0, &vks, &pis, &proofs)
-            .map_err(|_| anyhow::anyhow!("Invalid proof"))
+        batch_verify::<TranscriptHash, KZG>(&params.0, &vks, &pis, &proofs)
+            .map_err(|_| anyhow::anyhow!("Invalid proof"))?;
+
+        for accs in &acc_blocks_per_proof {
+            for acc in accs.iter() {
+                if !acc.check(params) {
+                    return Err(anyhow::anyhow!("accumulator failed pairing check"));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Mocks the checking of a sequence of proofs against a statement
@@ -625,8 +987,8 @@ impl VerifierKey {
     >(
         parts: V,
     ) -> Result<(), VerifyingError> {
-        for (vk, _proof, stmt) in parts {
-            vk.mock_verify(stmt)?;
+        for (vk, proof, stmt) in parts {
+            vk.mock_verify(proof, stmt)?;
         }
         Ok(())
     }
@@ -705,6 +1067,29 @@ pub trait ProvingProvider {
     fn resolver(&self) -> &impl Resolver;
 }
 
+/// A proof the circuit being proven verifies, supplied as a witness.
+#[derive(
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Serializable,
+    Hash,
+    Storable,
+    Zeroize,
+    ZeroizeOnDrop,
+)]
+#[storable(base)]
+#[tag = "inner-proof-witness"]
+#[cfg_attr(feature = "proptest", derive(Arbitrary))]
+pub enum InnerProofWitness {
+    /// The inner proof's bytes.
+    Direct(Vec<u8>),
+}
+tag_enforcement_test!(InnerProofWitness);
+
 /// Everything necessary to produce a proof.
 #[derive(
     Clone,
@@ -720,7 +1105,7 @@ pub trait ProvingProvider {
     ZeroizeOnDrop,
 )]
 #[storable(base)]
-#[tag = "proof-preimage"]
+#[tag = "proof-preimage[v2]"]
 #[cfg_attr(feature = "proptest", derive(Arbitrary))]
 pub struct ProofPreimage {
     /// The inputs to be directly handed to the IR.
@@ -731,6 +1116,9 @@ pub struct ProofPreimage {
     pub public_transcript_inputs: Vec<Fr>,
     /// A public statement vector encoding statement call results in the IR.
     pub public_transcript_outputs: Vec<Fr>,
+    /// Proofs the circuit verifies, supplied as witnesses. How the circuit
+    /// consumes them is up to the IR.
+    pub inner_proofs: Vec<InnerProofWitness>,
     /// An arbitrary input to be bound to in the proof.
     pub binding_input: Fr,
     /// The communications commitment that will be checked, and its randomness.
@@ -822,3 +1210,243 @@ pub type ProvingError = anyhow::Error;
 /// the public API, although it may be assumed to be [`Debug`]` +
 /// `[`Display`](std::fmt::Display).
 pub type VerifyingError = anyhow::Error;
+
+#[cfg(test)]
+mod accumulator_discharge_tests {
+    use super::*;
+    use group::Group;
+
+    type C = midnight_curves::G1Projective;
+
+    /// A collapsed accumulator that does *not* satisfy the pairing invariant.
+    fn non_pairing_accumulator() -> Accumulator<Bls12> {
+        let one = outer::Scalar::from(1u64);
+        Accumulator::new(
+            Msm::new(
+                &[Point::Variable(C::generator())],
+                &[one],
+                &[PolynomialLabel::NoLabel],
+            ),
+            Msm::new(
+                &[Point::Variable(C::identity())],
+                &[one],
+                &[PolynomialLabel::NoLabel],
+            ),
+        )
+    }
+
+    fn encode(acc: &Accumulator<Bls12>) -> Vec<outer::Scalar> {
+        <AssignedAccumulator<Bls12> as Instantiable<outer::Scalar>>::as_public_input(acc)
+    }
+
+    #[test]
+    fn a_carried_accumulator_that_does_not_pair_is_rejected() {
+        let trivial = Accumulator::<Bls12>::trivial(&[]);
+        assert!(
+            trivial.check(&PARAMS_VERIFIER.0, &BTreeMap::new()),
+            "the trivial accumulator must pair; a guarded-off instruction exposes it"
+        );
+        assert!(
+            !non_pairing_accumulator().check(&PARAMS_VERIFIER.0, &BTreeMap::new()),
+            "an accumulator whose sides differ must not pair"
+        );
+    }
+
+    #[test]
+    fn every_exposed_accumulator_is_checked_on_its_own() {
+        let carried = [
+            DeferredAccumulator::new(&Accumulator::<Bls12>::trivial(&[]))
+                .expect("the trivial accumulator is collapsed"),
+            DeferredAccumulator::new(&non_pairing_accumulator())
+                .expect("collapsed, but does not pair"),
+        ];
+
+        let verdicts: Vec<bool> = carried
+            .iter()
+            .map(|acc| {
+                acc.to_accumulator()
+                    .check(&PARAMS_VERIFIER.0, &BTreeMap::new())
+            })
+            .collect();
+        assert_eq!(
+            verdicts,
+            vec![true, false],
+            "each accumulator must be checked on its own, not subsumed by the first"
+        );
+    }
+
+    /// The public inputs are no longer carried, they are regenerated from the
+    /// two points, so this equality is what keeps a proof verifiable.
+    #[test]
+    fn the_public_input_encoding_round_trips() {
+        for acc in [
+            Accumulator::<Bls12>::trivial(&[]),
+            non_pairing_accumulator(),
+        ] {
+            let fields = encode(&acc);
+            assert_eq!(fields.len(), accumulator_pi_len());
+
+            let deferred = DeferredAccumulator::new(&acc).expect("collapsed");
+            assert_eq!(
+                deferred.as_public_input(),
+                fields,
+                "regenerating the public inputs must reproduce what the circuit constrained"
+            );
+            assert_eq!(
+                DeferredAccumulator::from_public_input(&fields),
+                Some(deferred)
+            );
+        }
+    }
+
+    #[test]
+    fn the_wire_encoding_round_trips() {
+        let acc = DeferredAccumulator::new(&non_pairing_accumulator()).unwrap();
+        let mut bytes = Vec::new();
+        acc.serialize(&mut bytes).unwrap();
+        assert_eq!(bytes.len(), acc.serialized_size());
+        assert_eq!(
+            DeferredAccumulator::deserialize(&mut &bytes[..], 0).unwrap(),
+            acc
+        );
+    }
+
+    /// Derived from midnight-circuits' foreign-field encoding, and it fixes the
+    /// public-input layout of every proof carrying an accumulator. A change to
+    /// it is a wire-format change, so pin the value rather than discover it.
+    #[test]
+    fn the_accumulator_public_input_length_is_fixed() {
+        assert_eq!(accumulator_pi_len(), 12);
+    }
+
+    #[test]
+    fn a_malformed_encoding_is_rejected() {
+        assert!(DeferredAccumulator::from_public_input(&[]).is_none());
+        assert!(DeferredAccumulator::from_public_input(&[outer::Scalar::from(1u64); 3]).is_none());
+
+        // A point off the curve must not deserialize.
+        let bytes = [0xffu8; 2 * outer::POINT_BYTES];
+        assert!(DeferredAccumulator::deserialize(&mut &bytes[..], 0).is_err());
+    }
+
+    /// One point, one encoding. A second encoding of the same accumulator would
+    /// be a second serialization of the same proof, and so a second transaction
+    /// hash, so the decoder has to refuse every non-canonical form.
+    #[test]
+    fn the_wire_encoding_is_canonical() {
+        let repr_of = |bytes: [u8; outer::POINT_BYTES]| {
+            let mut repr = <outer::Affine as GroupEncoding>::Repr::default();
+            repr.as_mut().copy_from_slice(&bytes);
+            repr
+        };
+        let compressed = |p: outer::Affine| {
+            let mut out = [0u8; outer::POINT_BYTES];
+            out.copy_from_slice(p.to_bytes().as_ref());
+            out
+        };
+
+        // The infinity bit set over a non-zero x: the classic non-canonical form.
+        let mut dirty_infinity = compressed(C::generator().into());
+        dirty_infinity[0] |= 0x40;
+        assert!(bool::from(
+            outer::Affine::from_bytes(&repr_of(dirty_infinity)).is_none()
+        ));
+
+        // An x at or beyond the base field modulus.
+        let mut oversized = [0xffu8; outer::POINT_BYTES];
+        oversized[0] = 0x9f;
+        assert!(bool::from(
+            outer::Affine::from_bytes(&repr_of(oversized)).is_none()
+        ));
+
+        // Identity has one spelling, not a family of them.
+        let identity = compressed(C::identity().into());
+        assert_eq!(identity[0], 0xc0);
+        assert!(identity[1..].iter().all(|b| *b == 0));
+    }
+
+    /// A non-collapsed accumulator has no `DeferredAccumulator` to be, which is
+    /// what makes the two-point wire format honest.
+    #[test]
+    fn a_non_collapsed_accumulator_is_refused() {
+        let two = outer::Scalar::from(2u64);
+        let scaled = Accumulator::new(
+            Msm::new(
+                &[Point::Variable(C::generator())],
+                &[two],
+                &[PolynomialLabel::NoLabel],
+            ),
+            Msm::new(
+                &[Point::Variable(C::generator())],
+                &[two],
+                &[PolynomialLabel::NoLabel],
+            ),
+        );
+        assert!(DeferredAccumulator::new(&scaled).is_none());
+
+        let unresolved = Accumulator::new(
+            Msm::new(
+                &[Point::Variable(C::generator())],
+                &[outer::Scalar::ONE],
+                &[PolynomialLabel::NoLabel],
+            ),
+            Msm::new(
+                &[Point::Fixed],
+                &[outer::Scalar::ONE],
+                &[PolynomialLabel::Custom("unresolved".to_owned())],
+            ),
+        );
+        assert!(DeferredAccumulator::new(&unresolved).is_none());
+    }
+
+    #[test]
+    fn the_accumulator_count_is_checked_before_the_key_is_read() {
+        let mut body = 1u32.to_le_bytes().to_vec();
+        body.extend([0u8; 8]);
+        let vk = VerifierKey {
+            accumulators: 1,
+            key: Arc::new(Mutex::new(InnerVerifierKey::Uninitialized(body))),
+        };
+        let none = Proof::from_bytes(vec![]);
+        let err = vk
+            .verify(&PARAMS_VERIFIER, &none, std::iter::empty())
+            .unwrap_err();
+        assert!(err.to_string().contains("expects 1"), "{err}");
+
+        let mut one = none.clone();
+        one.accumulators
+            .push(DeferredAccumulator::new(&Accumulator::<Bls12>::trivial(&[])).unwrap());
+        let err = vk
+            .verify(&PARAMS_VERIFIER, &one, std::iter::empty())
+            .unwrap_err();
+        assert!(err.to_string().contains("verifier key"), "{err}");
+    }
+
+    /// Checks the point decoder against midnight-circuits' own, which it only
+    /// builds for testing.
+    #[test]
+    fn the_point_decoding_matches_midnight_circuits() {
+        use midnight_circuits::verifier::AssignedG1;
+        for p in [
+            C::identity(),
+            C::generator(),
+            C::generator() * outer::Scalar::from(u64::MAX),
+        ] {
+            let fields = <AssignedG1<Bls12> as Instantiable<outer::Scalar>>::as_public_input(&p);
+            let theirs =
+                <AssignedG1<Bls12> as Instantiable<outer::Scalar>>::from_public_input(&fields)
+                    .map(outer::Affine::from);
+            assert_eq!(decode_point(&fields), theirs);
+            assert_eq!(theirs, Some(p.into()));
+        }
+    }
+
+    /// A limb pushed past its range decodes to the same coordinate modulo the
+    /// base field, but is not the canonical encoding.
+    #[test]
+    fn a_non_canonical_point_encoding_is_rejected() {
+        let mut fields = encode(&non_pairing_accumulator());
+        fields[0] += outer::Scalar::from(2u64).pow_vartime([224]);
+        assert!(DeferredAccumulator::from_public_input(&fields).is_none());
+    }
+}

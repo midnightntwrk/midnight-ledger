@@ -2,7 +2,7 @@
 name = "midnight-proof-server"
 edition = "2024"
 license.workspace = true
-version = "9.0.2-rc.1"
+version = "10.0.0-alpha.1"
 publish = false
 
 [features]
@@ -11,15 +11,11 @@ default = []
 #experimental = []
 
 [dependencies]
-ledger = { path = "../ledger", package = "midnight-ledger-v9", default-features = false, features = ["proving"] }
+ledger = { path = "../ledger", package = "midnight-ledger-v10", default-features = false, features = ["proving"] }
 zswap = { path = "../zswap", package = "midnight-zswap" }
 base-crypto = { path = "../base-crypto", package = "midnight-base-crypto" }
 transient-crypto = { path = "../transient-crypto", package = "midnight-transient-crypto" }
-storage = { path = "../storage", package = "midnight-storage" }
 serialize = { path = "../serialize", package = "midnight-serialize" }
-
-zkir = { path = "../zkir", package = "midnight-zkir" }
-zkir-v3 = { version = "3.2.1", package = "midnight-zkir" }
 
 introspection = "0.1.0"
 # rand 0.9.0 is not yet supported by some of our dependencies, we will
@@ -33,7 +29,6 @@ clap = { version = "^4.5.40", features = ["derive", "env"] }
 tracing = "^0.1.41"
 tracing-subscriber = "^0.3.19"
 lazy_static = "^1.5.0"
-regex = "1.11.1"
 hex = "^0.4.3"
 uuid = { version = "1.22.0", features = ["v4"] }
 thiserror = "2.0.12"
@@ -43,10 +38,13 @@ time = { version = "0.3.47", features = ["serde-human-readable"] }
 serde = "1.0.219"
 
 [dev-dependencies]
-ledger = { path = "../ledger", package = "midnight-ledger-v9", features = ["test-utilities", "proving"] }
+ledger = { path = "../ledger", package = "midnight-ledger-v10", features = ["test-utilities", "proving"] }
 coin-structure = { path = "../coin-structure", package = "midnight-coin-structure" }
-onchain-runtime = { path = "../onchain-runtime", package = "midnight-onchain-runtime" }
+storage = { path = "../storage", package = "midnight-storage" }
 transient-crypto = { path = "../transient-crypto", package = "midnight-transient-crypto" }
+transient-crypto-2 = { package = "midnight-transient-crypto", version = "^2.0.0" }
+transient-crypto-3 = { package = "midnight-transient-crypto", version = "^3.1.0" }
+zkir_v2 = { version = "2.2.0", package = "midnight-zkir" }
 env_logger = "^0.11"
 log = "^0.4.28"
 function_name = "^0.3.0"

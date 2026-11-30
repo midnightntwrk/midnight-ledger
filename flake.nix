@@ -19,12 +19,20 @@
     utils.url = "github:numtide/flake-utils";
     fenix.url = "github:nix-community/fenix";
     inclusive.url = "github:input-output-hk/nix-inclusive";
-    zkir-v3.url = "github:midnightntwrk/midnight-zkir/zkir-3.2.1";
-    #compactc = {
-    #  url = "github:midnightntwrk/compactc";
-    #  inputs.zkir.follows = "zkir";
-    #  inputs.onchain-runtime.follows = "";
-    #};
+    zkir-v2.url = "github:midnightntwrk/midnight-ledger/ledger-9";
+    zkir-v2.inputs.nixpkgs.follows = "nixpkgs";
+    zkir-v2.inputs.fenix.follows = "fenix";
+    zkir-v3.url = "github:midnightntwrk/midnight-zkir/zkir-v3";
+    zkir-v3.inputs.nixpkgs.follows = "nixpkgs";
+    zkir-v3.inputs.fenix.follows = "fenix";
+    zkir-v4.url = "github:midnightntwrk/midnight-zkir/zkir-4.0.0-rc.1";
+    zkir-v4.inputs.nixpkgs.follows = "nixpkgs";
+    zkir-v4.inputs.fenix.follows = "fenix";
+    compactc = {
+      url = "github:LFDT-Minokawa/compact/v0.36.1";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.zkir-v3.follows = "zkir-v3";
+    };
   };
 
   outputs = {
@@ -33,8 +41,10 @@
     utils,
     fenix,
     inclusive,
+    zkir-v2,
     zkir-v3,
-    #compactc,
+    zkir-v4,
+    compactc,
     ...
   }:
     utils.lib.eachDefaultSystem (
@@ -70,7 +80,6 @@
           ./ledger-wasm
           ./proof-server
           ./storage
-          ./zkir
           ./base-crypto-derive
           ./base-crypto
           ./transient-crypto
@@ -82,7 +91,6 @@
           ./onchain-runtime-wasm
           ./generate-cost-model
           ./rustfmt.toml
-          ./wasm-proving-demos/zkir-mt
         ];
         rust = fenix.packages.${system};
         # Temporary until 0.22.0 is in nixpkgs, as this is required to parse
@@ -105,7 +113,13 @@
           stdenv = pkgs.clangStdenv;
           inherit (self.packages.${system}) rust-build-toolchain;
         };
-        contractSrc = inclusive.lib.inclusive ./. [./zswap/zswap.compact ./ledger/dust.compact ./zkir-precompiles];
+        contractSrc = inclusive.lib.inclusive ./. [./zswap/zswap.compact ./ledger/dust.compact];
+        compactc-bin = compactc.packages.${system}.compactc-no-runtime;
+        # compactc keys its ZKIR v3 output with the `zkir-v3` on its PATH.
+        zkir-v3-bin = pkgs.runCommand "zkir-v3-bin" {} ''
+          mkdir -p $out/bin
+          ln -s ${zkir-v3.packages.${system}.zkir}/bin/zkir $out/bin/zkir-v3
+        '';
         rust-build = self.packages.${system}.rust-build-toolchain;
         ledger-version = (builtins.fromTOML (builtins.readFile ./ledger/Cargo.toml)).package.version;
         zswap-version = (builtins.fromTOML (builtins.readFile ./zswap/Cargo.toml)).package.version;
@@ -129,7 +143,7 @@
             extraBuildInputs = (if require-artifacts then
               [
                 self.packages.${system}.local-params
-                self.packages.${system}.zkir
+                zkir-v2.packages.${system}.zkir
               ] else []);
           };
         mkLedger = {
@@ -172,7 +186,7 @@
               nativeBuildInputs =
                 [
                   self.packages.${system}.local-params
-                  self.packages.${system}.zkir
+                  zkir-v2.packages.${system}.zkir
                   rust-build
                   pkgs.chez
                 ];
@@ -328,7 +342,7 @@
               packages.proof-server
               packages.onchain-runtime-wasm
               packages.ledger-wasm
-              packages.zkir-wasm
+              zkir-v4.packages.${system}.zkir-wasm
             ];
           };
 
@@ -339,55 +353,37 @@
               packages.proof-server
               packages.onchain-runtime-wasm
               packages.ledger-wasm
-              packages.zkir-wasm
             ];
           };
 
           packages.test-artifacts = pkgs.stdenvNoCC.mkDerivation {
             pname = "midnight-ledger-test-artifacts";
             version = ledger-version;
-            src = inclusive.lib.inclusive ./zkir-precompiles [./zkir-precompiles];
-            #src = inclusive.lib.inclusive ./ledger/tests
-            #   [ledger/tests/fallible.compact ledger/tests/micro-dao.compact
-            #    ledger/tests/simple-merkle-tree.compact
-            #    ledger/tests/composable-inner.compact
-            #    ledger/tests/composable-outer.compact
-            #    ledger/tests/composable-relay.compact
-            #    ledger/tests/composable-burn.compact];
+            src = inclusive.lib.inclusive ./ledger/tests
+              [ledger/tests/fallible.compact ledger/tests/micro-dao.compact
+                ledger/tests/simple-merkle-tree.compact
+                ledger/tests/composable-inner.compact
+                ledger/tests/composable-outer.compact
+                ledger/tests/composable-relay.compact
+                ledger/tests/composable-burn.compact
+                ledger/tests/token-vault.compact];
             MIDNIGHT_PP = "${packages.public-params}";
-            #COMPACT_PATH = "${compactc.packages.${system}.compactc-no-runtime}/lib";
             nativeBuildInputs = [
-              pkgs.jq
               packages.public-params
-              self.packages.${system}.zkir
-              zkir-v3.packages.${system}.zkir
-              #compactc.packages.${system}.compactc-no-runtime
+              zkir-v3-bin
+              compactc-bin
             ];
             buildPhase = ''
-              #for file in *.compact; do
-              #  fname="$(basename -s .compact "$file")"
-              #  compactc "$file" "$fname"
-              #done
-              for contract in *; do
-                mv "$contract" "$contract-tmp"
-                mkdir -p "$contract/keys"
-                mv $contract-tmp "$contract/zkir"
-                VERSION=$(jq -s '.[0].version.major' $contract/zkir/*.zkir)
-                if [[ "$VERSION" == "2" ]]; then
-                  ${self.packages.${system}.zkir}/bin/zkir compile-many "$contract/zkir" "$contract/keys"
-                elif [[ "$VERSION" == "3" ]]; then
-                  ${zkir-v3.packages.${system}.zkir}/bin/zkir compile-many "$contract/zkir" "$contract/keys"
-                fi
+              for file in *.compact; do
+                fname="$(basename -s .compact "$file")"
+                compactc "$file" "$fname"
               done
             '';
             installPhase = ''
               mkdir $out
-              #for file in *.compact; do
-              #  file=$(basename -s .compact "$file")
-              #  cp -a "$file" "$out/$file"
-              #done
-              for contract in *; do
-                cp -a "$contract" "$out/$contract"
+              for file in *.compact; do
+                file=$(basename -s .compact "$file")
+                cp -a "$file" "$out/$file"
               done
             '';
           };
@@ -397,30 +393,30 @@
             version = builtins.readFile static/version;
             src = contractSrc;
             MIDNIGHT_PP = "${packages.public-params}";
-            #COMPACT_PATH = "${compactc.packages.${system}.compactc-no-runtime}/lib";
             nativeBuildInputs = [
               packages.public-params
-              self.packages.${system}.zkir
-              #compactc.packages.${system}.compactc-no-runtime
+              zkir-v4.packages.${system}.zkir
+              compactc-bin
+              pkgs.jq
               pkgs.coreutils
             ];
+            # compactc emits ZKIR v3, which ZKIR v4 reads unchanged, so the
+            # built-in circuits are retargeted to v4 by their version alone.
             buildPhase = ''
-              mkdir -p zswap/zkir
-              mkdir -p zswap/keys
-              cp zkir-precompiles/zswap/* zswap/zkir
-              zkir compile-many zswap/zkir zswap/keys
-              #compactc --no-communications-commitment zswap/zswap.compact zswap
-              for file in zswap/keys/* zswap/zkir/*; do
-                sha256sum "$file" > "$file.sha256"
-              done
-              mkdir -p dust/zkir
-              mkdir -p dust/keys
-              cp zkir-precompiles/dust/* dust/zkir
-              zkir compile-many dust/zkir dust/keys
-              #compactc --no-communications-commitment ledger/dust.compact dust
-              for file in dust/keys/* dust/zkir/*; do
-                sha256sum "$file" > "$file.sha256"
-              done
+              compile() {
+                compactc --skip-zk --no-communications-commitment "$1" "$2"
+                for file in "$2"/zkir/*.zkir; do
+                  jq '.version = {major: 4, minor: 0}' "$file" > "$file.tmp"
+                  mv "$file.tmp" "$file"
+                done
+                mkdir -p "$2/keys"
+                zkir compile-many "$2/zkir" "$2/keys"
+                for file in "$2"/keys/* "$2"/zkir/*; do
+                  sha256sum "$file" > "$file.sha256"
+                done
+              }
+              compile zswap/zswap.compact zswap
+              compile ledger/dust.compact dust
             '';
             installPhase = ''
               mkdir -p $out/zswap/${version}
@@ -435,10 +431,9 @@
 
           packages.ledger = mkLedger { heavy-checks = true; };
 
-          packages.onchain-runtime-wasm = mkWasm { name = "onchain-runtime-wasm"; crate-name = "midnight-onchain-runtime-wasm"; package-name = "onchain-runtime-v4"; };
+          packages.onchain-runtime-wasm = mkWasm { name = "onchain-runtime-wasm"; crate-name = "midnight-onchain-runtime-wasm"; package-name = "onchain-runtime-v5"; };
 
-          packages.ledger-wasm = mkWasm { name = "ledger-wasm"; crate-name = "midnight-ledger-wasm-v9"; package-name = "ledger-v9"; require-artifacts = true; };
-          packages.zkir-wasm = mkWasm { name = "zkir-wasm"; crate-name = "midnight-zkir-wasm"; package-name = "zkir-v2"; require-artifacts = true; };
+          packages.ledger-wasm = mkWasm { name = "ledger-wasm"; crate-name = "midnight-ledger-wasm-v10"; package-name = "ledger-v10"; require-artifacts = true; };
 
           # For now, that's the only binary output
           packages.proof-server = mkLedger {build-target = "midnight-proof-server";};
@@ -452,32 +447,6 @@
 
           packages.proof-server-oci-arm64-experimental = mkDocker { isCrossArm = true; experimental = true; };
 
-          packages.zkir = ({
-              "x86_64-linux" = pkgsStatic;
-              "x86_64-darwin" = pkgs;
-              "aarch64-linux" = pkgsStatic;
-              "aarch64-darwin" = pkgs;
-          }.${system}.makeRustPlatform {
-            rustc = packages.rust-build-toolchain;
-            cargo = packages.rust-build-toolchain;
-          }).buildRustPackage rec {
-              pname = "zkir";
-              version = (builtins.fromTOML (builtins.readFile ./zkir/Cargo.toml)).package.version;
-              src = rustWorkspaceSrc;
-              cargoLock.lockFile = ./Cargo.lock;
-              cargoLock.allowBuiltinFetchGit = true;
-
-              MIDNIGHT_PP = "${packages.public-params}";
-
-              buildInputs = [
-                packages.public-params
-              ];
-              cargoBuildFlags = "--package midnight-zkir --features binary";
-              nativeBuildInputs = [
-                packages.rust-build-toolchain
-              ];
-              doCheck = false;
-            };
           packages.public-params = let
               param-for = k: "https://midnight-s3-fileshare-dev-eu-west-1.s3.eu-west-1.amazonaws.com/bls_midnight_2p${builtins.toString k}";
           in pkgs.stdenvNoCC.mkDerivation {
@@ -503,6 +472,8 @@
               (pkgs.fetchurl { url = param-for 15; hash = "sha256-ckx8PXeRSLsRPH7pwDSy8n2xbmvfMV/ekBBam60Asd4="; })
               (pkgs.fetchurl { url = param-for 16; hash = "sha256-Cch3IW1libNwJj4Yr0CgMKkBtBp6fDfvWMmQHbQfBcY="; })
               (pkgs.fetchurl { url = param-for 17; hash = "sha256-Sp72x8Bhmqt07t5EsT51PjulRQigLdO3EGqUmqu3O3Q="; })
+              # A circuit holding a `verify_proof` lands at k=18.
+              (pkgs.fetchurl { url = param-for 18; hash = "sha256-6ENtxdi1mPFpwSfHRRNdiJdEAH5tOE/xJt+NEzJSL4Y="; })
             ];
 
             dontUnpack = true;
@@ -575,7 +546,8 @@
               pkgs.nodejs_22
               pkgs.yarn
               pkgs.jq
-              #compactc.packages.${system}.compactc-no-runtime
+              compactc-bin
+              zkir-v3-bin
               pkgs.cargo-hack
               cargo-audit
               pkgs.wasm-pack
@@ -584,7 +556,6 @@
             MIDNIGHT_PP = "${packages.local-params}";
             MIDNIGHT_LEDGER_TEST_STATIC_DIR = "${packages.test-artifacts}";
             MIDNIGHT_LEDGER_EXPERIMENTAL = 1;
-            #COMPACT_PATH = "${compactc.packages.${system}.compactc-no-runtime}/lib";
           };
 
           devShells.default = mkShell {
@@ -596,7 +567,8 @@
               pkgs.jq
               pkgs.yq
               pkgs.clang
-              #compactc.packages.${system}.compactc-no-runtime
+              compactc-bin
+              zkir-v3-bin
               pkgs.cargo-hack
               cargo-audit
               pkgs.wasm-pack
@@ -613,14 +585,12 @@
             MIDNIGHT_PP = "${packages.local-params}";
             MIDNIGHT_LEDGER_TEST_STATIC_DIR = "${packages.test-artifacts}";
             MIDNIGHT_LEDGER_EXPERIMENTAL = 1;
-            #COMPACT_PATH = "${compactc.packages.${system}.compactc-no-runtime}/lib";
             shellHook = ''
               rm -rf .build
               mkdir -p .build
+              ln -s ${compactc}/compiler/midnight-ledger.ss .build/midnight-ledger.ss
             '';
-            #  ln -s ${compactc}/compiler/midnight-ledger.ss .build/midnight-ledger.ss
-            #'';
-            #MIDNIGHT_LEDGER_ADT_DECL = "${compactc}/compiler/midnight-ledger.ss";
+            MIDNIGHT_LEDGER_ADT_DECL = "${compactc}/compiler/midnight-ledger.ss";
           };
         }
     );

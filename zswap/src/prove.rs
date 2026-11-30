@@ -28,6 +28,9 @@ use transient_crypto::proofs::{
 };
 use transient_crypto::proofs::{ParamsProver, ProvingKeyMaterial, ProvingProvider};
 
+#[cfg(feature = "proving")]
+pub mod zkir_v4;
+
 #[derive(Clone)]
 pub struct ZswapResolver(pub MidnightDataProvider);
 
@@ -180,27 +183,28 @@ impl<D: DB> Transient<ProofPreimage, D> {
 
 #[cfg(test)]
 mod tests {
+    use super::zkir_v4::ZkirV4ProvingProvider;
     use base_crypto::data_provider;
     use coin_structure::transfer::Recipient;
     use rand::{SeedableRng, rngs::StdRng};
     use storage::db::InMemoryDB;
     use transient_crypto::merkle_tree::MerkleTree;
-    use zkir_v2::{Instruction, IrSource, LocalProvingProvider};
+    use ::zkir_v4::{Instruction, IrSource};
 
     use super::*;
 
     #[test]
     fn test_pi_lengths() {
         fn count_pis(ir: &str) -> usize {
-            use serialize::Deserializable;
             use std::fs::File;
             use std::path::PathBuf;
+            use transient_crypto::proofs::Zkir;
             let file = PathBuf::from("./static").join(ir).with_extension("bzkir");
-            let ir = IrSource::load_from_tagged(&mut File::open(file).unwrap()).unwrap();
+            let ir = IrSource::load_ir_from_tagged(File::open(file).unwrap()).unwrap();
             ir.instructions
                 .iter()
                 .filter_map(|ins| match ins {
-                    Instruction::PiSkip { count, .. } => Some(*count as usize),
+                    Instruction::Impact { inputs, .. } => Some(inputs.len()),
                     _ => None,
                 })
                 .sum::<usize>()
@@ -213,7 +217,8 @@ mod tests {
 
     #[tokio::test]
     async fn test_proof_sizes() {
-        use coin_structure::coin::{Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo};
+        use coin_structure::coin::Info as CoinInfo;
+        use serialize::Serializable;
         let mut rng = StdRng::seed_from_u64(0x42);
         let resolver = ZswapResolver(
             MidnightDataProvider::new(
@@ -223,34 +228,98 @@ mod tests {
             )
             .unwrap(),
         );
-        let mut provider = LocalProvingProvider {
+        let mut provider = ZkirV4ProvingProvider {
             rng: rng.split(),
             params: &resolver,
             resolver: &resolver,
         };
 
-        let qcoin = QualifiedCoinInfo {
+        let coin = CoinInfo {
             value: Default::default(),
             type_: Default::default(),
             nonce: rng.r#gen(),
-            mt_index: 0,
         };
-        let coin = CoinInfo::from(&qcoin);
         let recipient = Recipient::Contract(Default::default());
         let tree = MerkleTree::<(), InMemoryDB>::blank(32)
             .try_update_hash(0, coin.commitment(&recipient).0, ())
             .expect("updating hash on non-collapsed tree should always succeed")
             .rehash();
 
-        let inp =
-            Input::new_contract_owned(&mut rng, &qcoin, None, Default::default(), &tree).unwrap();
+        let inp = Input::new_contract_owned(&mut rng, &coin, None, None, Default::default(), &tree)
+            .unwrap();
         let inp_proven = inp.prove(provider.split()).await.unwrap();
-        assert_eq!(inp_proven.proof.0.len(), INPUT_PROOF_SIZE);
+        assert_eq!(inp_proven.proof.serialized_size(), INPUT_PROOF_SIZE);
 
         let out =
             Output::<_, InMemoryDB>::new_contract_owned(&mut rng, &coin, None, Default::default())
                 .unwrap();
         let out_proven = out.prove(provider).await.unwrap();
-        assert_eq!(out_proven.proof.0.len(), OUTPUT_PROOF_SIZE);
+        assert_eq!(out_proven.proof.serialized_size(), OUTPUT_PROOF_SIZE);
+    }
+
+    /// The zswap circuits have no inner proofs, so a proof arriving with
+    /// accumulators was extended by someone other than its prover.
+    #[tokio::test]
+    async fn test_appended_accumulator_rejected() {
+        use coin_structure::coin::Info as CoinInfo;
+        use serialize::Deserializable;
+        use transient_crypto::proofs::{DeferredAccumulator, Proof};
+        let mut rng = StdRng::seed_from_u64(0x42);
+        let resolver = ZswapResolver(
+            MidnightDataProvider::new(
+                data_provider::FetchMode::Synchronous,
+                data_provider::OutputMode::Log,
+                ZSWAP_EXPECTED_FILES.to_owned(),
+            )
+            .unwrap(),
+        );
+        let mut provider = ZkirV4ProvingProvider {
+            rng: rng.split(),
+            params: &resolver,
+            resolver: &resolver,
+        };
+
+        // Both points at infinity, compressed.
+        let mut identities = [0u8; 96];
+        identities[0] = 0xc0;
+        identities[48] = 0xc0;
+        let acc = DeferredAccumulator::deserialize(&mut &identities[..], 0)
+            .expect("the identity is a valid point");
+        let extend = |proof: &Proof| {
+            let mut proof = proof.clone();
+            proof.accumulators.push(acc);
+            Arc::new(proof)
+        };
+
+        let coin = CoinInfo {
+            value: Default::default(),
+            type_: Default::default(),
+            nonce: rng.r#gen(),
+        };
+        let recipient = Recipient::Contract(Default::default());
+        let tree = MerkleTree::<(), InMemoryDB>::blank(32)
+            .try_update_hash(0, coin.commitment(&recipient).0, ())
+            .expect("updating hash on non-collapsed tree should always succeed")
+            .rehash();
+
+        let mut inp =
+            Input::new_contract_owned(&mut rng, &coin, None, None, Default::default(), &tree)
+                .unwrap()
+                .prove(provider.split())
+                .await
+                .unwrap();
+        inp.well_formed(0).expect("honest input proof verifies");
+        inp.proof = extend(&inp.proof);
+        assert!(inp.well_formed(0).is_err());
+
+        let mut out =
+            Output::<_, InMemoryDB>::new_contract_owned(&mut rng, &coin, None, Default::default())
+                .unwrap()
+                .prove(provider)
+                .await
+                .unwrap();
+        out.well_formed(0).expect("honest output proof verifies");
+        out.proof = extend(&out.proof);
+        assert!(out.well_formed(0).is_err());
     }
 }

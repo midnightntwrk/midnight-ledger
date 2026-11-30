@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- breaking: upgrade to `midnight-zk-stdlib` 3.0.0-rc.2 / `midnight-circuits`
+  8.0.0-rc.2, resolved from the `midnight-zk-stdlib-v3.0.0-rc.2` git tag. Keys
+  and proofs of the earlier proof system do not carry over; the prover key tag
+  moves to `prover-key[v8]`.
+- breaking: `VerifierKey` records how many deferred accumulators its proofs
+  carry, as a little-endian `u32` ahead of the zk-stdlib key in its bytes, and
+  rejects a proof carrying any other number. `VerifierKey::new` replaces
+  `From<MidnightVK>`.
+- breaking: `DeferredAccumulator` exposes its two points as public fields;
+  `new`, `to_accumulator` and `reconstruct_accumulator` become crate-private
+  and `InnerSelfEmulation` is dropped, so midnight-circuits types leave the
+  public API. `DeferredAccumulator::check` runs its pairing check.
+- feat: `ParamsProver::write` writes the parameters in the format
+  `ParamsProver::read` reads.
+- feat: a `proof_verify_accumulator` benchmark for the per-accumulator cost of
+  `VerifierKey::verify`.
+- feat: `MerkleTree::position_of_hashed_leaf` and `rposition_of_hashed_leaf`
+  find a leaf's index by its hash, lowest or highest index first. They skip
+  stubs and collapsed subtrees and stop at the first match.
+- perf: the `MerkleTree::find_path_for_*` searches no longer list every leaf
+  before comparing. They still return the lowest-indexed match.
+
 ## Version `3.1.0`
 
 - feat: add `PureGeneratorPedersen::smallest_representable`, for bounding

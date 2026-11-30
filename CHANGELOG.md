@@ -4,7 +4,42 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 
 # Change Log
 
-## Unreleased
+## Unreleased (Ledger 10)
+
+- breaking: `zswap::Input::new_contract_owned` and `zswap::Transient::new_from_contract_owned_output` take a `CoinInfo` instead of a `QualifiedCoinInfo`. A contract-owned coin's leaf is located in the tree by the coin's commitment, since the contract address that completes it is public. `Input::new_contract_owned` gains an optional `mt_index_hint`, checked against the leaf's hash, so a wrong hint falls back to the search. `OfferCreationFailed` gains `CommitmentNotInTree` for a coin the tree does not hold.
+- breaking: `ZswapInput.newContractOwned` and `ZswapTransient.newFromContractOwnedOutput` in `ledger-wasm` take a `ShieldedCoinInfo` instead of a `QualifiedShieldedCoinInfo`, and `newContractOwned` gains an optional trailing `mtIndex` hint. Breaking in the declared types only: a caller still passing a `QualifiedShieldedCoinInfo` keeps working, since it is assignable to `ShieldedCoinInfo` and its `mt_index` is ignored at runtime.
+- fix: `OfferCreationFailed`'s messages for `InvalidIndex` and `Proving` read "while creating", not "write creating".
+- breaking: `zswap` 10.0.0 depends on `storage` 4.0.0, whose `Map` and
+  `HashMap` types appear in its public API. `storage` 4.0.0 builds canonical
+  Merkle Patricia tries, so ledger state can differ in structure and hash from
+  what `storage` 3.x builds. Existing chain state must be canonicalised by the
+  ledger 10 state translation.
+- feat: ZKIR gains `verify_proof` and `inner_proof` instructions.
+- breaking: `Proof` wire format bumped to `proof[v6]`. The tuple struct `Proof(Vec<u8>)` becomes `Proof { bytes: Vec<u8>, accumulators: Vec<DeferredAccumulator> }`.
+- feat: `DeferredAccumulator` carries a `verify_proof` instruction's deferred KZG accumulator as the two points it collapses to, rather than as its public-input field elements. The always-one side scalars are regenerated rather than stored, taking each accumulator from 384 bytes to 96, and a point off the curve or outside the prime-order subgroup is now refused when the proof is deserialized rather than after it verifies.
+- breaking: `VerifierKey::mock_verify` now takes the `Proof` alongside the statement.
+- breaking: `transient-crypto` bumped to `4.0.0`. 
+- feat: `ProofPreimage` gains `inner_proofs`, a `Vec<InnerProofWitness>` holding one entry per `inner_proof` instruction, in instruction order. `preimage_to_v1` refuses a preimage carrying any, the v1 pipeline having no `verify_proof` to consume them.
+- breaking: `ProofPreimage`'s tag moves to `proof-preimage[v2]`, and `ProofPreimageVersioned`'s to `proof-preimage-versioned[v2]`.
+- breaking: `ProofVersioned` gains `V4(Proof)` at discriminant 3, carrying `proof[v6]`. `V2` and `V3` now hold `transient_crypto_2::proofs::Proof` and `transient_crypto_3::proofs::Proof`, which are the `proof[v5]` layout they always had on the wire, so every already-written transaction still deserializes. The `proof-versioned` tag is unchanged, since discriminants 1 and 2 keep their exact bytes.
+- breaking: ZKIR's `Instruction` tag moves to `ir-instruction[v4]` for the two new variants.
+- feat: `IrMinorVersion::V1` marks an `IrSource` carrying `verify_proof_vks`, and is now the default. `IrSource`'s `Serializable` is hand-written and branches on it, so `V0` blobs keep their exact byte layout and still load; serializing a `V0` that carries key material is an error rather than a silent drop.
+- fix: `zkir-wasm`'s `prove` and `check` converted a preimage for the v1 pipeline by re-deserializing the raw request bytes as `transient_crypto_old::proofs::ProofPreimage`.
+- fix: zswap proofs carrying deferred accumulators are rejected.
+- breaking: the proof kind markers get versioned tags: `ProofMarker` moves from `proof` to `proof-marker[v1]`, and `ProofPreimageMarker` from `proof-preimage` to `proof-preimage-marker[v1]`. A type generic over the proof kind names the marker in its tag, so its proven and unproven tags move, for example `transaction[v12](signature[v2],proof,pedersen-schnorr[v1])` to `transaction[v12](signature[v2],proof-marker[v1],pedersen-schnorr[v1])`. A marker's version must be bumped whenever the bytes of its `Proof` or `LatestProof` change.
+- chore: `tag_enforcement_test!` also runs for the proven and unproven kinds of `DustSpend`, `ContractCall` and `StandardTransaction`, the types that hold a proof directly, so a proof change that leaves the marker tags alone fails a test.
+- breaking: `ContractOperation` gets a third verifier key field. `v3` holds the `verifier-key[v7]` key of a contract deployed on ledger 9, verified with `midnight-transient-crypto` 3.1, and the new `v4` holds the `verifier-key[v8]` key. `ContractOperationVersion` and `ContractOperationVersionedVerifierKey` gain `V5` (`'v5'` in the JavaScript API) for `v4`.
+- breaking: the tag moves to `contract-operation[v7]`, and with it every tag that contains a contract operation, among them `transaction[v13]`, `ledger-state[v19]` and the intent signing envelopes.
+- feat: `ledger::proving_versions` proves circuits of every ZKIR version.
+- breaking: the proof server's deprecated `/prove-tx` endpoint is removed, with `test_utilities::serialize_request_body` and `createProvingTransactionPayload` in the wasm API. Use `/prove`, or `Transaction.prove` from JavaScript.
+- feat: `SystemTransaction::ProtocolMint` mints one shielded or unshielded coin of a token type the ledger derives from a protocol separator and an asset ID (`protocol_mint_token_type`). An unshielded mint is replay-protected for `global_ttl`.
+- breaking: `SystemTransaction`'s tag moves to `system-transaction[v10]`, and `SystemTransactionError` gains `ZeroMintAmount` and `UtxoAlreadyPresent`.
+- breaking: the built-in Zswap and Dust circuits move to ZKIR v4, verified against `verifier-key[v8]` keys. They are compiled from `zswap/zswap.compact` and `ledger/dust.compact` by `compactc` 0.36.1, which emits ZKIR v3, and retargeted to v4 by their version alone. Zswap input and output proofs shrink from 4,835 to 4,519 bytes, and Dust spend proofs grow from 2,915 to 2,967.
+- fix: an unproven transaction's size estimate counts 5,392 bytes per contract call proof, the size of a `compactc`-compiled call's largest proof, up from the 4,835 of a Zswap input proof, so fees paid before proving cover the proven call. Transcript partitioning assumes calls' proofs of at least 2,912 bytes, the smallest a call can have.
+- breaking: proving the built-in Zswap circuits needs a ZKIR v4 prover: `zswap::prove::zkir_v2::ZkirV2ProvingProvider` is removed, and `zswap::prove::zkir_v4::ZkirV4ProvingProvider` added. Zswap's `SPEND_VK`, `OUTPUT_VK` and `SIGN_VK` are `transient_crypto::proofs::VerifierKey`s.
+- chore: `local-params` and `test-artifacts` compile the Compact sources with `compactc` again, replacing the precompiled ZKIR in `zkir-precompiles`. The test contracts now compile to ZKIR v3.
+
+## Unreleased (Ledger 9)
 
 - fix: proof-server image passes trailing `docker run` arguments to the server (`docker run <image> -v` now works; previously the `bash -c` entrypoint silently dropped them). The old `midnight-proof-server ...` command forms still work.
 - feat: proof-server image sets `MIDNIGHT_PP=/var/cache/midnight/zk-params`; mount a volume there to skip the param download on restart.

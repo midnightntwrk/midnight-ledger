@@ -16,12 +16,16 @@ use crate::error::{
 };
 use crate::events::{Event, EventDetails};
 use crate::semantics::TransactionContext;
+#[cfg(feature = "proof-verifying")]
+use crate::structure::ContractOperationVersionedVerifierKey;
 use crate::structure::{
     ErasedIntent, IntentHash, IntentSigningEnvelope, ProofKind, ProofMarker, ProofPreimageMarker,
     SPECKS_PER_DUST, STARS_PER_NIGHT, SignatureKind, SignatureVerifyingKey, Symbol,
     TransactionHash, UnshieldedOffer, Utxo, UtxoSpend, UtxoState,
 };
 use crate::utils::VecEnvelope;
+#[cfg(feature = "proof-verifying")]
+use crate::verify::ProofVerificationMode;
 use crate::verify::{StateReference, WellFormedStrictness};
 use base_crypto::envelope::Envelope;
 use base_crypto::{
@@ -63,6 +67,8 @@ use transient_crypto::commitment::Pedersen;
 use transient_crypto::curve::FR_BYTES;
 use transient_crypto::hash::{degrade_to_transient, transient_commit};
 use transient_crypto::merkle_tree::MerkleTreeCollapsedUpdate;
+#[cfg(feature = "proof-verifying")]
+use transient_crypto::proofs::Proof;
 use transient_crypto::proofs::{ProvingKeyMaterial, ProvingProvider};
 use transient_crypto::{
     curve::Fr,
@@ -80,9 +86,8 @@ use zswap::verify::with_outputs;
 /// The on-chain runtime addresses contract state positionally, so each `ledger`
 /// declaration in the Compact source is reachable under `Key::Value(n)` where `n` is
 /// its zero-based declaration index. These constants are the single definition of
-/// that mapping; they are mirrored by hand, because the build consumes the
-/// pre-compiled ZKIR in `zkir-precompiles/` rather than invoking `compactc` (see
-/// `flake.nix`).
+/// that mapping; they are mirrored by hand, because Cargo builds the crate without
+/// invoking `compactc` (see `flake.nix`).
 ///
 /// Reordering, inserting or removing a `ledger` declaration in `dust.compact`
 /// therefore requires updating these values in lockstep. Getting them wrong produces
@@ -157,9 +162,75 @@ const SPEND_VK_RAW: &[u8] = include_bytes!("../static/dust/spend.verifier");
 
 #[cfg(feature = "proof-verifying")]
 lazy_static! {
-    pub static ref SPEND_VK: transient_crypto_old::proofs::VerifierKey =
-        serialize::tagged_deserialize(&mut SPEND_VK_RAW.to_vec().as_slice())
+    /// The built-in dust spend key, in whichever proof system the shipped
+    /// artifact was compiled against. Its own tag decides how a dust spend
+    /// proof is verified, as a contract operation's key does for a call.
+    pub static ref SPEND_VK: ContractOperationVersionedVerifierKey =
+        ContractOperationVersionedVerifierKey::from_tagged_key(SPEND_VK_RAW)
             .expect("Dust Spend VK should be valid");
+}
+
+/// Verifies a dust spend proof against the built-in dust spend key.
+///
+/// The key's version picks the proof system, the way
+/// [`ContractCall`](crate::structure::ContractCall) verification picks one from
+/// the operation's key. A v1 or ledger 9 key takes the proof's bytes and nothing
+/// else: those proof systems have no `verify_proof`, so they cannot have earned
+/// the accumulators a latest-format [`Proof`] has room for, and accumulators
+/// arriving with one are junk no pairing check downstream would look at.
+#[cfg(feature = "proof-verifying")]
+pub(crate) fn verify_spend_proof(
+    proof: &Proof,
+    pis: Vec<Fr>,
+    mode: ProofVerificationMode,
+) -> anyhow::Result<()> {
+    match &*SPEND_VK {
+        ContractOperationVersionedVerifierKey::V3(vk) => {
+            if !proof.accumulators.is_empty() {
+                anyhow::bail!("v1 dust spend proof carries deferred accumulators");
+            }
+            let pis = pis.into_iter().map(|f| {
+                transient_crypto_2::curve::Fr::from_le_bytes(&f.as_le_bytes())
+                    .expect("Fr round-trip")
+            });
+            match mode {
+                #[cfg(feature = "mock-verify")]
+                ProofVerificationMode::CalibratedMock => vk.mock_verify(pis),
+                _ => vk.verify(
+                    &transient_crypto_2::proofs::PARAMS_VERIFIER,
+                    &transient_crypto_2::proofs::Proof(proof.bytes.clone()),
+                    pis,
+                ),
+            }
+        }
+        ContractOperationVersionedVerifierKey::V4(vk) => {
+            if !proof.accumulators.is_empty() {
+                anyhow::bail!("ledger 9 dust spend proof carries deferred accumulators");
+            }
+            let pis = pis.into_iter().map(|f| {
+                transient_crypto_3::curve::Fr::from_le_bytes(&f.as_le_bytes())
+                    .expect("Fr round-trip")
+            });
+            match mode {
+                #[cfg(feature = "mock-verify")]
+                ProofVerificationMode::CalibratedMock => vk.mock_verify(pis),
+                _ => vk.verify(
+                    &transient_crypto_3::proofs::PARAMS_VERIFIER,
+                    &transient_crypto_3::proofs::Proof(proof.bytes.clone()),
+                    pis,
+                ),
+            }
+        }
+        ContractOperationVersionedVerifierKey::V5(vk) => match mode {
+            #[cfg(feature = "mock-verify")]
+            ProofVerificationMode::CalibratedMock => vk.mock_verify(proof, pis.into_iter()),
+            _ => vk.verify(
+                &transient_crypto_4::proofs::PARAMS_VERIFIER,
+                proof,
+                pis.into_iter(),
+            ),
+        },
+    }
 }
 
 pub struct DustResolver(pub MidnightDataProvider);
@@ -728,27 +799,12 @@ impl<P: ProofKind<D>, D: DB> DustSpend<P, D> {
                     op.field_repr(&mut pis);
                 }
                 debug_assert_eq!(pis.len(), DUST_SPEND_PIS);
-                let mut dust_op = onchain_runtime::state::ContractOperation::new(None, None);
-                dust_op.v2 = Some(SPEND_VK.clone());
-                let dust_call = crate::structure::ContractCall {
-                    address: coin_structure::contract::ContractAddress::default(),
-                    entry_point: onchain_runtime::state::EntryPointBuf(vec![]),
-                    guaranteed_transcript: None,
-                    fallible_transcript: None,
-                    communication_commitment: Fr::default(),
-                    proof: self.proof.clone().into(),
-                };
-                P::proof_verify(
-                    &dust_op,
-                    &self.proof.clone().into(),
-                    pis,
-                    &dust_call,
-                    strictness.proof_verification_mode,
+                P::dust_spend_verify(&self.proof, pis, strictness.proof_verification_mode).map_err(
+                    |_| MalformedTransaction::InvalidDustSpendProof {
+                        declared_time: ctime,
+                        dust_spend: Box::new(self.erase_proofs()),
+                    },
                 )
-                .map_err(|_| MalformedTransaction::InvalidDustSpendProof {
-                    declared_time: ctime,
-                    dust_spend: Box::new(self.erase_proofs()),
-                })
             })
         } else {
             Ok(())
@@ -1954,6 +2010,7 @@ impl<D: DB> DustLocalState<D> {
             inputs,
             public_transcript_inputs,
             public_transcript_outputs,
+            inner_proofs: vec![],
             binding_input: Default::default(),
             communications_commitment: None,
             private_transcript: vec![(v_new - v_fee).into()],
@@ -2257,7 +2314,7 @@ pub const DUST_EXPECTED_FILES: &[(&str, [u8; 32], &str)] = &[
     exptfile!("spend.bzkir", "ZKIR source for Dust spends"),
 ];
 
-pub const DUST_SPEND_PROOF_SIZE: usize = 2_912;
+pub const DUST_SPEND_PROOF_SIZE: usize = 2_967;
 pub const DUST_SPEND_PIS: usize = 138;
 
 #[cfg(test)]
@@ -2271,11 +2328,12 @@ mod tests {
     #[cfg(feature = "proving")]
     #[tokio::test]
     async fn test_proof_size() {
+        use crate::proving_versions::VersionedProvingProvider;
         use base_crypto::rng::SplittableRng;
         use rand::{Rng, SeedableRng, rngs::StdRng};
+        use serialize::Serializable;
         use storage::db::InMemoryDB;
         use transient_crypto::commitment::{Pedersen, PedersenRandomness};
-        use zkir_v2::LocalProvingProvider;
 
         use crate::{
             dust::DUST_SPEND_PROOF_SIZE,
@@ -2292,14 +2350,17 @@ mod tests {
             .unwrap()
             .1;
         let resolver = test_resolver("");
-        let prover = LocalProvingProvider {
+        let prover = VersionedProvingProvider {
             rng: rng.split(),
             params: &resolver,
             resolver: &resolver,
         };
         let binding = Pedersen::from(rng.r#gen::<PedersenRandomness>());
         let proven_dust_spend = dust_spend.prove(prover, 0, binding).await.unwrap();
-        assert_eq!(proven_dust_spend.proof.0.len(), DUST_SPEND_PROOF_SIZE);
+        assert_eq!(
+            proven_dust_spend.proof.serialized_size(),
+            DUST_SPEND_PROOF_SIZE
+        );
     }
 
     struct WrappedSeed(pub Seed);
