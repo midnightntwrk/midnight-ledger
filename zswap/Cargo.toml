@@ -33,7 +33,7 @@ zeroize = "^1.8.0"
 
 zkir_v2 = { version = "2.2.0", package = "midnight-zkir", optional = true }
 group = "^0.13.0"
-zkir_v4 = { version = "4.0.0-rc.1", git = "https://github.com/midnightntwrk/midnight-zkir", rev = "c17e34fc2e9761bb65111290c18dd3e8f3cd344c", package = "midnight-zkir" }
+zkir_v4 = { version = "4.0.0-rc.1", git = "https://github.com/midnightntwrk/midnight-zkir", rev = "28ea5f2f3f6c93695d9d2a99d1dd02792cfb057f", package = "midnight-zkir" }
 serde_json = "^1.0.140"
 hex = "^0.4.3"
 tokio = { version = "^1.46.1", features = ["sync"] }

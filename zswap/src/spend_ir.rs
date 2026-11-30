@@ -377,7 +377,7 @@ fn guarded_section(accept_all_vk_id: Fr) -> Section {
     s.op(json!({"op": "inner_proof", "guard": "0x01", "output": "%guard_proof"}));
     s.op(json!({"op": "assign_unbound_vk", "guard": "0x01", "k": GUARD_K, "nb_public_inputs": GUARD_PIS, "output": "%guard_vk"}));
     s.op(json!({"op": "bind_vk", "guard": "0x01", "vk": "%guard_vk", "hash": "%guard_vk_id", "output": "%guard_key"}));
-    s.op(json!({"op": "prepare_verification", "guard": "0x01", "vk": {"bound": "%guard_key"}, "instance": instance, "proof": "%guard_proof", "output": "%guard_acc"}));
+    s.op(json!({"op": "prepare_verification", "guard": "0x01", "vk": "%guard_key", "instance": instance, "proof": "%guard_proof", "output": "%guard_acc"}));
     s.op(json!({"op": "randomize_accumulator", "input": "%guard_acc", "factor": "%factor", "output": "%spend_acc"}));
     s.op(json!({"op": "verify_accumulator", "input": "%spend_acc"}));
 

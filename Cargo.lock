@@ -3988,7 +3988,7 @@ dependencies = [
 [[package]]
 name = "midnight-zkir"
 version = "4.0.0-rc.1"
-source = "git+https://github.com/midnightntwrk/midnight-zkir?rev=c17e34fc2e9761bb65111290c18dd3e8f3cd344c#c17e34fc2e9761bb65111290c18dd3e8f3cd344c"
+source = "git+https://github.com/midnightntwrk/midnight-zkir?rev=28ea5f2f3f6c93695d9d2a99d1dd02792cfb057f#28ea5f2f3f6c93695d9d2a99d1dd02792cfb057f"
 dependencies = [
  "anyhow",
  "const-hex",

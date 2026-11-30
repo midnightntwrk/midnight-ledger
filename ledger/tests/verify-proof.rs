@@ -87,8 +87,9 @@ fn outer_ir(vk_blob: Vec<u8>, instance_len: usize) -> IrSource {
            "instructions": [
                {witnesses},
                {{ "op": "inner_proof", "guard": "0x01", "output": "%p" }},
-               {{ "op": "prepare_verification", "guard": "0x01",
-                  "vk": {{ "fixed": {vk_id} }},
+               {{ "op": "load_constant", "type": "BoundVk", "encoding": [{vk_id}],
+                  "output": "%k" }},
+               {{ "op": "prepare_verification", "guard": "0x01", "vk": "%k",
                   "instance": [{names}], "proof": "%p", "output": "%acc" }},
                {{ "op": "verify_accumulator", "input": "%acc" }},
                {{ "op": "impact", "guard": "0x01", "inputs": ["0x00"] }}
