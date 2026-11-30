@@ -1,4 +1,4 @@
-[**@midnight-ntwrk/onchain-runtime v5.0.0-rc.1**](../README.md)
+[**@midnight-ntwrk/onchain-runtime v5.0.0-rc.0**](../README.md)
 
 ***
 

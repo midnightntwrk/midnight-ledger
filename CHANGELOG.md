@@ -6,7 +6,7 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 
 ## Unreleased (Ledger 10)
 
-## Ledger 10.1.0.0-rc.1
+## Ledger 10.1.0.0-rc.0
 
 - breaking: `zswap::Input::new_contract_owned` and `zswap::Transient::new_from_contract_owned_output` take a `CoinInfo` instead of a `QualifiedCoinInfo`. A contract-owned coin's leaf is located in the tree by the coin's commitment, since the contract address that completes it is public. `Input::new_contract_owned` gains an optional `mt_index_hint`, checked against the leaf's hash, so a wrong hint falls back to the search. `OfferCreationFailed` gains `CommitmentNotInTree` for a coin the tree does not hold.
 - breaking: `ZswapInput.newContractOwned` and `ZswapTransient.newFromContractOwnedOutput` in `ledger-wasm` take a `ShieldedCoinInfo` instead of a `QualifiedShieldedCoinInfo`, and `newContractOwned` gains an optional trailing `mtIndex` hint. Breaking in the declared types only: a caller still passing a `QualifiedShieldedCoinInfo` keeps working, since it is assignable to `ShieldedCoinInfo` and its `mt_index` is ignored at runtime.

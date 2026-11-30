@@ -3369,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "midnight-ledger-wasm-v10"
-version = "1.0.0-rc.1"
+version = "1.0.0-rc.0"
 dependencies = [
  "anyhow",
  "getrandom 0.2.17",
@@ -3431,7 +3431,7 @@ dependencies = [
 
 [[package]]
 name = "midnight-onchain-runtime-wasm"
-version = "5.0.0-rc.1"
+version = "5.0.0-rc.0"
 dependencies = [
  "getrandom 0.2.17",
  "getrandom 0.3.4",
@@ -3499,7 +3499,7 @@ dependencies = [
 
 [[package]]
 name = "midnight-proof-server"
-version = "10.0.0-rc.1"
+version = "10.0.0-rc.0"
 dependencies = [
  "actix-cors",
  "actix-web",

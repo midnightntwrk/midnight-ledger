@@ -1,8 +1,8 @@
-[**@midnight/ledger v1.0.0-rc.1**](README.md)
+[**@midnight/ledger v1.0.0-rc.0**](README.md)
 
 ***
 
-# @midnight/ledger v1.0.0-rc.1
+# @midnight/ledger v1.0.0-rc.0
 
 ## Classes
 

@@ -2,7 +2,8 @@
 
 ## Version `4.0.0`
 
-- fix: check Map keys in time linear in distinct nodes
+- breaking: depend on `transient-crypto` 4.0.0, whose `FieldRepr` and
+  `FromFieldRepr` traits the coin types implement.
 
 ## Version `3.0.1`
 
