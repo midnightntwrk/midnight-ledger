@@ -2,6 +2,9 @@
 
 ## Version `2.2.0`
 
+- breaking: the library no longer enables `transient-crypto/cli`; the `binary`
+  feature does. The progress bars pulled `indicatif`, and on
+  `wasm32-unknown-unknown` its `wasm-bindgen` imports, into every verifier.
 - chore: require `midnight-circuits` 7.3.0 and `midnight-zk-stdlib` 2.4.0.
   This changes the verifier keys of V2 circuits that use `hash_to_curve`,
   whose in-circuit `is_square` now rejects 0 as a non-square, and of

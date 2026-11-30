@@ -42,7 +42,8 @@ default-members = [
 ]
 resolver = "2"
 exclude = [
-    "scripts/hardfork_version_patch"
+    "scripts/hardfork_version_patch",
+    "vendor/getrandom-0.2.17",
 ]
 
 # Pretty much every dependency is crypto.
