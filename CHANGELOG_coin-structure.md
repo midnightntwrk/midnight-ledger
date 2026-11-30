@@ -1,5 +1,9 @@
 # `coin-structure` Changelog
 
+## Version `4.0.0`
+
+- fix: check Map keys in time linear in distinct nodes
+
 ## Version `3.0.1`
 
 - feat: `Nullifier`, `Commitment`, `TokenType`, `UserAddress` and

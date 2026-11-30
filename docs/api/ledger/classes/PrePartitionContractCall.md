@@ -1,4 +1,4 @@
-[**@midnight/ledger v1.0.2-rc.0**](../README.md)
+[**@midnight/ledger v1.0.0-rc.1**](../README.md)
 
 ***
 
@@ -27,7 +27,8 @@ new PrePartitionContractCall(
    input, 
    output, 
    communication_commitment_rand, 
-   key_location): PrePartitionContractCall;
+   key_location, 
+   inner_proofs?): PrePartitionContractCall;
 ```
 
 #### Parameters
@@ -67,6 +68,10 @@ new PrePartitionContractCall(
 ##### key\_location
 
 `string`
+
+##### inner\_proofs?
+
+`Uint8Array`\<`ArrayBufferLike`\>[]
 
 #### Returns
 
