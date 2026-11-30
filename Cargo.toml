@@ -2,39 +2,10 @@
 package.license = "Apache-2.0"
 package.repository = "https://github.com/midnightntwrk/midnight-ledger"
 members = [
-    "zswap",
-    "ledger",
-    "ledger-wasm",
-    "proof-server",
-    "onchain-runtime",
-    "onchain-runtime-wasm",
     "onchain-state",
-    "onchain-vm",
-    "storage",
-    "transient-crypto",
-    "base-crypto",
-    "base-crypto-derive",
-    "coin-structure",
-    "serialize",
-    "serialize-macros",
-    "generate-cost-model",
-    "static",
-    "storage-core"
 ]
 default-members = [
-    "zswap",
-    "ledger",
-    "onchain-runtime",
     "onchain-state",
-    "onchain-vm",
-    "storage",
-    "base-crypto",
-    "base-crypto-derive",
-    "transient-crypto",
-    "coin-structure",
-    "serialize",
-    "serialize-macros",
-    "generate-cost-model",
 ]
 resolver = "2"
 exclude = [
