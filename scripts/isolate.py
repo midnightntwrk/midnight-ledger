@@ -104,7 +104,7 @@ def main():
         push_cmd.insert(-2, "--force")
     try:
         run("git", "-C", str(repo), "add", "Cargo.toml", f"{name}/Cargo.toml")
-        run("git", "-C", str(repo), "commit", "-m", msg)
+        run("git", "-C", str(repo), "commit", "-s", "-m", msg)
         run(*tag_cmd)
         run(*push_cmd)
     finally:

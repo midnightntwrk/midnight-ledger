@@ -156,6 +156,15 @@ jobs:
             *) echo "::error::unknown packages selection '$PACKAGES'"; exit 1 ;;
           esac
 
+          # Release lines differ in which packages they ship (ledger-10 has no
+          # zkir-wasm), so "all" means all that the ref's flake provides.
+          if [ "$PACKAGES" = all ]; then
+            SYSTEM=$(nix eval --impure --raw --expr builtins.currentSystem)
+            PROVIDED=" $(nix eval --raw ".#packages.${SYSTEM}" --apply 'p: builtins.concatStringsSep " " (builtins.attrNames p)') "
+            ATTRS=$(for A in $ATTRS; do case "$PROVIDED" in *" $A "*) echo "$A" ;; esac; done)
+            echo "Publishing: $(echo $ATTRS)"
+          fi
+
           STAGE="${GITHUB_WORKSPACE}/publish-artifacts"
 
           for ATTR in $ATTRS; do
