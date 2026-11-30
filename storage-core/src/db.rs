@@ -337,7 +337,6 @@ pub trait DB: Default + Sync + Send + Debug + DummyArbitrary + 'static {
     /// Reachability is determined from these lists, so they must be exact. The exception: a node
     /// never returned by [`DB::scan_keys`], with all its descendants, may report none, and must
     /// stay excluded until any garbage collection relying on that completes.
-    #[allow(clippy::type_complexity)]
     fn batch_get_children<I>(
         &self,
         keys: I,
