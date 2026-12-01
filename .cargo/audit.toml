@@ -14,11 +14,23 @@
 # together. Exposure is local only: it needs a database and -wal file written by an untrusted
 # party.
 # TODO: drop once storage-core and the node move to rusqlite 0.41.
+#
+# cookie 0.16 is pulled in via actix-web 4, which cannot take the fixed cookie 0.18. The advisory
+# affects private cookies only, and that feature is not built here (no aes-gcm in Cargo.lock).
+# TODO: drop once actix-web moves to cookie >= 0.18.3.
+#
+# curve25519-dalek 4.1 is pulled in via midnight-curves 0.3, which cannot take the fixed 5.1.
+# On 4.1.x the faulty AVX-512 backend is selected at runtime only for nightly builds; stable
+# builds (all of ours) use serial/AVX2. Nightly builders can force
+# `--cfg curve25519_dalek_backend="serial"`.
+# TODO: drop once midnight-curves moves to curve25519-dalek >= 5.1.
 [advisories]
 ignore = [
     "RUSTSEC-2026-0194", # quick-xml: quadratic duplicate attribute check
     "RUSTSEC-2026-0195", # quick-xml: unbounded namespace-declaration allocation
     "RUSTSEC-2026-0387", # crypto-bigint 0.5: timing variability in constant-time ops
     "RUSTSEC-2026-0459", # libsqlite3-sys < 0.39: uninitialized page-cache read via mismatched WAL
+    "RUSTSEC-2026-0594", # cookie < 0.18.3: private cookie nonces can repeat after fork
     "RUSTSEC-2026-0258", # Temporary until https://github.com/actix/actix-web/issues/4199 resolved 
+    "RUSTSEC-2026-0620", # curve25519-dalek < 5.1.0: incorrect curve arithmetic with AVX-512 (nightly only on 4.x)
 ]

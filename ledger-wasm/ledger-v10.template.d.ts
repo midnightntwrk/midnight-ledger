@@ -535,15 +535,6 @@ export class DustLocalState {
 }
 
 /**
- * Creates a payload for proving a specific transaction through the proof server
- * @deprecated Use `Transaction.prove` instead.
- */
-export function createProvingTransactionPayload(
-  transaction: UnprovenTransaction,
-  proving_data: Map<string, ProvingKeyMaterial>,
-): Uint8Array;
-
-/**
  * Creates a payload for proving a specific proof through the proof server
  */
 export function createProvingPayload(
@@ -1082,9 +1073,9 @@ export type SingleUpdate = ReplaceAuthority | VerifierKeyRemove | VerifierKeyIns
  * The version associated with a {@link ContractOperation}
  */
 export class ContractOperationVersion {
-  constructor(version: 'v3' | 'v4');
+  constructor(version: 'v3' | 'v4' | 'v5');
 
-  readonly version: 'v3' | 'v4';
+  readonly version: 'v3' | 'v4' | 'v5';
 
   toString(compact?: boolean): string;
 }
@@ -1093,9 +1084,9 @@ export class ContractOperationVersion {
  * A versioned verifier key to be associated with a {@link ContractOperation}.
  */
 export class ContractOperationVersionedVerifierKey {
-  constructor(version: 'v3' | 'v4', rawVk: Uint8Array);
+  constructor(version: 'v3' | 'v4' | 'v5', rawVk: Uint8Array);
 
-  readonly version: 'v3' | 'v4';
+  readonly version: 'v3' | 'v4' | 'v5';
   readonly rawVk: Uint8Array;
 
   toString(compact?: boolean): string;
@@ -2042,7 +2033,15 @@ export class ZswapLocalState {
 export class ZswapInput<P extends Proofish> {
   private constructor();
 
-  static newContractOwned(coin: QualifiedShieldedCoinInfo, segment: number | undefined, contract: ContractAddress, state: ZswapChainState): UnprovenInput;
+  /**
+   * Creates a new input, spending a coin owned by a smart contract
+   *
+   * The coin's leaf in `state`'s commitment tree is located by the coin's
+   * commitment. `mtIndex` is an optional hint at where that leaf is, e.g. as
+   * reported by {@link ZswapChainState.tryApply}. It is checked against the
+   * leaf, so a wrong hint costs a search of the tree, not an invalid input
+   */
+  static newContractOwned(coin: ShieldedCoinInfo, segment: number | undefined, contract: ContractAddress, state: ZswapChainState, mtIndex?: bigint): UnprovenInput;
 
   serialize(): Uint8Array;
 
@@ -2116,10 +2115,8 @@ export class ZswapTransient<P extends Proofish> {
 
   /**
    * Creates a new contract-owned transient, from a given output and its coin.
-   *
-   * The {@link QualifiedShieldedCoinInfo} should have an `mt_index` of `0`
    */
-  static newFromContractOwnedOutput(coin: QualifiedShieldedCoinInfo, segment: number | undefined, output: UnprovenOutput): UnprovenTransient;
+  static newFromContractOwnedOutput(coin: ShieldedCoinInfo, segment: number | undefined, output: UnprovenOutput): UnprovenTransient;
 
   serialize(): Uint8Array;
 

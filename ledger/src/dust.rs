@@ -86,9 +86,8 @@ use zswap::verify::with_outputs;
 /// The on-chain runtime addresses contract state positionally, so each `ledger`
 /// declaration in the Compact source is reachable under `Key::Value(n)` where `n` is
 /// its zero-based declaration index. These constants are the single definition of
-/// that mapping; they are mirrored by hand, because the build consumes the
-/// pre-compiled ZKIR in `zkir-precompiles/` rather than invoking `compactc` (see
-/// `flake.nix`).
+/// that mapping; they are mirrored by hand, because Cargo builds the crate without
+/// invoking `compactc` (see `flake.nix`).
 ///
 /// Reordering, inserting or removing a `ledger` declaration in `dust.compact`
 /// therefore requires updating these values in lockstep. Getting them wrong produces
@@ -175,9 +174,9 @@ lazy_static! {
 ///
 /// The key's version picks the proof system, the way
 /// [`ContractCall`](crate::structure::ContractCall) verification picks one from
-/// the operation's key. A v1 key takes the proof's bytes and nothing else: that
-/// proof system has no `verify_proof`, so it cannot have earned the
-/// accumulators a latest-format [`Proof`] has room for, and accumulators
+/// the operation's key. A v1 or ledger 9 key takes the proof's bytes and nothing
+/// else: those proof systems have no `verify_proof`, so they cannot have earned
+/// the accumulators a latest-format [`Proof`] has room for, and accumulators
 /// arriving with one are junk no pairing check downstream would look at.
 #[cfg(feature = "proof-verifying")]
 pub(crate) fn verify_spend_proof(
@@ -191,24 +190,42 @@ pub(crate) fn verify_spend_proof(
                 anyhow::bail!("v1 dust spend proof carries deferred accumulators");
             }
             let pis = pis.into_iter().map(|f| {
-                transient_crypto_old::curve::Fr::from_le_bytes(&f.as_le_bytes())
+                transient_crypto_2::curve::Fr::from_le_bytes(&f.as_le_bytes())
                     .expect("Fr round-trip")
             });
             match mode {
                 #[cfg(feature = "mock-verify")]
                 ProofVerificationMode::CalibratedMock => vk.mock_verify(pis),
                 _ => vk.verify(
-                    &transient_crypto_old::proofs::PARAMS_VERIFIER,
-                    &transient_crypto_old::proofs::Proof(proof.bytes.clone()),
+                    &transient_crypto_2::proofs::PARAMS_VERIFIER,
+                    &transient_crypto_2::proofs::Proof(proof.bytes.clone()),
                     pis,
                 ),
             }
         }
-        ContractOperationVersionedVerifierKey::V4(vk) => match mode {
+        ContractOperationVersionedVerifierKey::V4(vk) => {
+            if !proof.accumulators.is_empty() {
+                anyhow::bail!("ledger 9 dust spend proof carries deferred accumulators");
+            }
+            let pis = pis.into_iter().map(|f| {
+                transient_crypto_3::curve::Fr::from_le_bytes(&f.as_le_bytes())
+                    .expect("Fr round-trip")
+            });
+            match mode {
+                #[cfg(feature = "mock-verify")]
+                ProofVerificationMode::CalibratedMock => vk.mock_verify(pis),
+                _ => vk.verify(
+                    &transient_crypto_3::proofs::PARAMS_VERIFIER,
+                    &transient_crypto_3::proofs::Proof(proof.bytes.clone()),
+                    pis,
+                ),
+            }
+        }
+        ContractOperationVersionedVerifierKey::V5(vk) => match mode {
             #[cfg(feature = "mock-verify")]
             ProofVerificationMode::CalibratedMock => vk.mock_verify(proof, pis.into_iter()),
             _ => vk.verify(
-                &transient_crypto::proofs::PARAMS_VERIFIER,
+                &transient_crypto_4::proofs::PARAMS_VERIFIER,
                 proof,
                 pis.into_iter(),
             ),
@@ -2297,7 +2314,7 @@ pub const DUST_EXPECTED_FILES: &[(&str, [u8; 32], &str)] = &[
     exptfile!("spend.bzkir", "ZKIR source for Dust spends"),
 ];
 
-pub const DUST_SPEND_PROOF_SIZE: usize = 2_915;
+pub const DUST_SPEND_PROOF_SIZE: usize = 2_967;
 pub const DUST_SPEND_PIS: usize = 138;
 
 #[cfg(test)]
@@ -2311,12 +2328,12 @@ mod tests {
     #[cfg(feature = "proving")]
     #[tokio::test]
     async fn test_proof_size() {
+        use crate::proving_versions::VersionedProvingProvider;
         use base_crypto::rng::SplittableRng;
         use rand::{Rng, SeedableRng, rngs::StdRng};
         use serialize::Serializable;
         use storage::db::InMemoryDB;
         use transient_crypto::commitment::{Pedersen, PedersenRandomness};
-        use zkir_v2::LocalProvingProvider;
 
         use crate::{
             dust::DUST_SPEND_PROOF_SIZE,
@@ -2333,7 +2350,7 @@ mod tests {
             .unwrap()
             .1;
         let resolver = test_resolver("");
-        let prover = LocalProvingProvider {
+        let prover = VersionedProvingProvider {
             rng: rng.split(),
             params: &resolver,
             resolver: &resolver,

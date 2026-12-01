@@ -57,7 +57,7 @@ import crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
-import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v2';
+import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v4';
 import { generateHex, loadBinaryFile } from './test-utils';
 
 export const VERSION_HEADER = '0200';
@@ -322,6 +322,13 @@ export class Static {
     return value.slice(0, end);
   }
 
+  /** Puts back the trailing zeros that a value stored in contract state has lost. */
+  static padWithZeros(value: Uint8Array, length: number): Uint8Array {
+    const padded = new Uint8Array(length);
+    padded.set(value);
+    return padded;
+  }
+
   static defaultShieldedTokenType = (): ShieldedTokenType => ({
     tag: 'shielded',
     raw: DEFAULT_TOKEN_TYPE
@@ -347,6 +354,15 @@ const testCircuitCache = new Map<TestCircuit, ProvingKeyMaterial>();
 
 export class TestResource {
   static operationVerifierKey = (): Uint8Array => loadBinaryFile('../resources/sample_vk.verifier');
+
+  /**
+   * A verifier key carrying the tag `verifier-key[v<keyVersion>]`. A key is
+   * parsed on first use, so the five bytes after the tag (a length, then four
+   * bytes) need not be a real key. The newest version reads its first four
+   * bytes as a count when it is loaded, so they are zero.
+   */
+  static taggedVerifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
+    new Uint8Array([...new TextEncoder().encode(`midnight:verifier-key[v${keyVersion}]:`), 16, 0, 0, 0, 0]);
 
   /**
    * Key material of a hand-rolled zkir-v3 circuit from `zkir-precompiles`, keyed with a `verifier-key[v8]`

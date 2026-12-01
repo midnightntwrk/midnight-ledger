@@ -73,19 +73,14 @@ jobs:
             extra-substituters = https://cache.iog.io file://${{ runner.temp }}/nix-binary-cache
             accept-flake-config = true
 
-      - name: Restore and save Nix store
-        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
+      - name: Restore reusable Nix outputs
+        uses: ./.github/actions/cache-nix
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-          purge: true
-          purge-prefixes: nix-${{ runner.os }}-
-          purge-primary-key: never
-          purge-created: P7D
+          workload: ${{ github.workflow }}-${{ github.job }}
 
       - name: Get project versions
         run: |
-          for project in ledger-wasm ledger onchain-runtime-wasm onchain-runtime zkir zkir-wasm coin-structure base-crypto serialize storage transient-crypto; do
+          for project in ledger-wasm ledger onchain-runtime-wasm onchain-runtime coin-structure base-crypto serialize storage transient-crypto; do
             cd "$project"
             VERSION=$( (grep '^version =' Cargo.toml || grep '^package.version =' ../Cargo.toml) | awk -F '"' '{print $2}')
             echo "$project version: $VERSION"
@@ -208,54 +203,6 @@ jobs:
             "${GITHUB_WORKSPACE}/.github/scripts/run-unless-dry.sh" git push origin "${TAG_NAME}"
           fi
 
-
-      - name: Build and Publish ZKIR
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.MIDNIGHTCI_PACKAGES_WRITE }}
-          FORCE: ${{ github.event.inputs.force }}
-        run: |
-          git config --global user.name 'MidnightCI'
-          git config --global user.email 'midnight-automation+midnightci@iohk.io'
-          # ZKIR's git tag tracks the zkir crate version, but the published npm
-          # package uses the zkir-wasm version - check existence against the wasm version.
-          VERSION="${ZKIR_VERSION}"
-          TAG_NAME="zkir-${VERSION}"
-          WASM_VERSION="${ZKIR_WASM_VERSION}"
-          SHORT_VERSION=$(echo "$WASM_VERSION" | awk -F. '{print $1}')
-          PKG="@midnight-ntwrk/zkir-v${SHORT_VERSION}"
-          SCOPE="${PKG%%/*}"
-          GH_REG="https://npm.pkg.github.com/midnightntwrk"
-          NPMJS_REG="https://registry.npmjs.org/"
-
-          # Build unless the version already exists on both registries (FORCE or
-          # dry run always builds). The --<scope>:registry override is required:
-          # npm resolves scoped packages via .npmrc and ignores --registry.
-          if [ "${FORCE:-false}" != "true" ] \
-             && [ "${DRY_RUN:-false}" != "true" ] \
-             && npm view "$PKG@$WASM_VERSION" version --registry="$GH_REG"    "--${SCOPE}:registry=$GH_REG"    >/dev/null 2>&1 \
-             && npm view "$PKG@$WASM_VERSION" version --registry="$NPMJS_REG" "--${SCOPE}:registry=$NPMJS_REG" >/dev/null 2>&1; then
-            echo "$PKG@$WASM_VERSION already published to GH Packages and npmjs - skipping build/publish."
-          else
-            # Docs are regenerated + reviewed in the Prepare PR, not here.
-            nix build .#zkir-wasm
-            cd result/lib
-            echo "Contents of result/lib:"
-            ls -lah
-            TGZ="midnight-zkir-v${SHORT_VERSION}-${{ env.ZKIR_WASM_VERSION }}.tgz"
-            mkdir -p "${GITHUB_WORKSPACE}/release-artifacts"
-            cp "$TGZ" "${GITHUB_WORKSPACE}/release-artifacts/"
-            # npm publishing happens in publish.yml, dispatched below.
-            cd ../..
-          fi
-
-          # Create and push the new tag only if it does not already exist.
-          if git ls-remote --tags origin | grep -qE "refs/tags/${TAG_NAME}(\^\{\})?$"; then
-            echo "Tag ${TAG_NAME} already exists on remote. Skipping tagging for zkir."
-          else
-            git tag "${TAG_NAME}"
-            "${GITHUB_WORKSPACE}/.github/scripts/run-unless-dry.sh" git push origin "${TAG_NAME}"
-          fi
-
       - name: Upload npm package tarballs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
@@ -264,6 +211,9 @@ jobs:
           path: release-artifacts/*.tgz
           if-no-files-found: warn
 
+      - name: Save reusable Nix outputs
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/save-nix
 
   docker-push:
     needs: build
@@ -287,7 +237,6 @@ jobs:
   # No `secrets:` - neither reusable workflow consumes any (GITHUB_TOKEN is
   # always provided), so passing them would violate least privilege.
   coverage:
-    needs: build
     uses: ./.github/workflows/test-coverage.yml
 
   integration:
@@ -298,9 +247,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 #v7.0.1
       - name: Run integration tests
         uses: ./.github/actions/integration-tests
+        with:
+          dependencies-artifact: integration-deps
 
   unit-tests:
-    needs: build
     runs-on: ubuntu-latest-8-core-x64
     steps:
       - name: Checkout repository
@@ -325,21 +275,18 @@ jobs:
             extra-substituters = https://cache.iog.io file://${{ runner.temp }}/nix-binary-cache
             accept-flake-config = true
 
-      - name: Restore and save Nix store
-        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
+      - name: Restore reusable Nix outputs
+        uses: ./.github/actions/cache-nix
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-          purge: true
-          purge-prefixes: nix-${{ runner.os }}-
-          purge-primary-key: never
-          purge-created: P7D
+          workload: ${{ github.workflow }}-${{ github.job }}
 
       - name: Configure cargo
         run: .github/scripts/configure-cargo.sh
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
+        with:
+          key: nix-${{ hashFiles('flake.lock') }}
 
       - name: Build and Test (default features)
         run: |
@@ -358,6 +305,11 @@ jobs:
           path: |
             test-results.json
             test-results.xml
+
+      - name: Save reusable Nix outputs
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/save-nix
+
 
   # npm publishing lives in publish.yml (the npm trusted-publisher workflow;
   # its top-level filename is what npmjs validates, so it cannot be a
@@ -456,15 +408,10 @@ jobs:
             extra-substituters = https://cache.iog.io file://${{ runner.temp }}/nix-binary-cache
             accept-flake-config = true
 
-      - name: Restore and save Nix store
-        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7
+      - name: Restore reusable Nix outputs
+        uses: ./.github/actions/cache-nix
         with:
-          primary-key: nix-${{ runner.os }}-${{ hashFiles('**/*.nix', '**/flake.lock') }}
-          restore-prefixes-first-match: nix-${{ runner.os }}-
-          purge: true
-          purge-prefixes: nix-${{ runner.os }}-
-          purge-primary-key: never
-          purge-created: P7D
+          workload: ${{ github.workflow }}-${{ github.job }}
 
       - name: Configure cargo
         run: .github/scripts/configure-cargo.sh
@@ -476,6 +423,10 @@ jobs:
           VERSION: ${{ needs.build.outputs.version }}
         run: |
           nix develop .#ci -c .github/scripts/cargo-publish-crates.sh "$VERSION"
+
+      - name: Save reusable Nix outputs
+        if: ${{ !cancelled() }}
+        uses: ./.github/actions/save-nix
 
   release:
     # publish-npm is skipped on dry runs; `!cancelled() &&` (a status function,
@@ -511,8 +462,8 @@ jobs:
 
           for f in downloaded-artifacts/npm-packages/*.tgz; do cp "$f" "$STAGING/"; done
           for f in downloaded-artifacts/unit-test-results/test-results.*; do cp "$f" "$STAGING/"; done
-          for f in downloaded-artifacts/ledger-wasm-test-results-ctrf-ubuntu-24.04/*; do cp "$f" "$STAGING/integration-ctrf-report.json"; done
-          for f in downloaded-artifacts/ledger-wasm-test-results-junit-ubuntu-24.04/*; do cp "$f" "$STAGING/integration-junit.xml"; done
+          for f in downloaded-artifacts/ledger-wasm-test-results-ctrf-ubuntu-latest/*; do cp "$f" "$STAGING/integration-ctrf-report.json"; done
+          for f in downloaded-artifacts/ledger-wasm-test-results-junit-ubuntu-latest/*; do cp "$f" "$STAGING/integration-junit.xml"; done
           for f in downloaded-artifacts/integration-coverage-txt/*; do cp "$f" "$STAGING/integration-coverage.txt"; done
 
           if [ -d downloaded-artifacts/"Lcov Coverage Report" ]; then
