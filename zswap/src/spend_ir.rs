@@ -13,24 +13,28 @@
 
 //! The zswap spend circuits of the custom spend logic MIP, in ZKIR v4.
 //!
-//! Every `Input` carries a proof from one of two spend circuits, both built
-//! from today's spend (`spend.v4.zkir`):
+//! Every `Input` carries a proof from one of two spend circuits:
 //!
-//! - the *plain circuit*, which also re-derives the coin's type from its
-//!   preimage with no descriptor, and
-//! - the *guarded circuit*, which re-derives the type with a mode 1, version
-//!   1 descriptor, and verifies a proof of the guard the descriptor names on
-//!   the spend's arguments, under a private key bound to the descriptor's
-//!   payload. It exposes the guard's accumulator, randomised.
+//! - the *plain circuit*, today's spend (`spend.v4.zkir`), which also
+//!   re-derives the coin's type from its preimage with no descriptor; and
+//! - the *guarded shell circuit*, for a coin whose type has a mode 1,
+//!   version 1 descriptor. It keeps only the checks that protect other token
+//!   types: it re-derives the type with the descriptor, binds the guard's
+//!   key to the descriptor's payload, commits to the coin's value under that
+//!   type, and publishes the guard's nullifier in the type's namespace. The
+//!   guard it verifies does everything else a spend needs: the coin's
+//!   membership, its commitment, its ownership and its nullifier. It exposes
+//!   the guard's accumulator, randomised.
 //!
 //! Both circuits have today's spend's statement.
 //!
 //! A guard is a ZKIR inner circuit of size `2^GUARD_K`. Its public inputs are
 //! its binding input, which is zero, then the [`GUARD_ARGS_LEN`] arguments
 //! [`guard_args`](crate::guard_args) computes. A descriptor's payload is the
-//! guard's `vk_id`, little-endian.
+//! guard's `vk_id`, little-endian. [`crate::guards`] holds two example
+//! guards.
 
-use crate::construct::{GUARD_ARGS_LEN, RESERVED_LEN};
+use crate::construct::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN};
 use crate::structure::{GUARDED_SPEND_KEY_LOCATION, GuardProof, PLAIN_SPEND_KEY_LOCATION};
 use base_crypto::hash::HashOutput;
 use coin_structure::custom_spend::SpendRuleDescriptor;
@@ -54,18 +58,41 @@ pub const GUARD_PIS: usize = 1 + GUARD_ARGS_LEN;
 
 /// The inner domain separator of shielded token type derivation.
 const DERIVE_TOKEN_DOMAIN_SEP: &[u8; 32] = b"midnight:derive_token\0\0\0\0\0\0\0\0\0\0\0";
+/// The domain separator of a guarded spend's published nullifier.
+const GUARDED_NULLIFIER_DOMAIN_SEP: &[u8; 21] = b"midnight:zswap-gn[v1]";
 
 const SPEND_V4: &str = include_str!("../spend.v4.zkir");
 const PLAIN_SPEND_VK_RAW: &[u8] = include_bytes!("../static/plain-spend.v4.verifier");
 const GUARDED_SPEND_VK_RAW: &[u8] = include_bytes!("../static/guarded-spend.v4.verifier");
 
+/// The guard's arguments, as both the shell and the guards name them.
+pub(crate) fn guard_arg_names() -> Vec<String> {
+    let mut names: Vec<String> = [
+        "%color_hi",
+        "%color_lo",
+        "%value",
+        "%root",
+        "%gn_hi",
+        "%gn_lo",
+        "%sk_is_left",
+        "%contract_hi",
+        "%contract_lo",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    names.extend((0..GUARD_RESERVED_LEN).map(|i| format!("%reserved_{i}")));
+    debug_assert_eq!(names.len(), GUARD_ARGS_LEN);
+    names
+}
+
 /// `2^n`.
-fn two_pow(n: u32) -> Fr {
+pub(crate) fn two_pow(n: u32) -> Fr {
     (0..n).fold(Fr::from(1u64), |acc, _| acc + acc)
 }
 
 /// An immediate operand: the little-endian hex of `x`.
-fn imm(x: Fr) -> String {
+pub(crate) fn imm(x: Fr) -> String {
     let mut repr = x.as_le_bytes();
     while repr.len() > 1 && repr.last() == Some(&0) {
         repr.pop();
@@ -91,26 +118,26 @@ fn bytes_alignment(lengths: &[u32]) -> Value {
 
 /// The instructions a circuit section adds, and its new inputs.
 #[derive(Default)]
-struct Section {
-    inputs: Vec<String>,
-    instructions: Vec<Value>,
+pub(crate) struct Section {
+    pub(crate) inputs: Vec<String>,
+    pub(crate) instructions: Vec<Value>,
 }
 
 impl Section {
-    fn input(&mut self, name: &str) {
+    pub(crate) fn input(&mut self, name: &str) {
         self.inputs.push(name.into());
     }
 
-    fn op(&mut self, op: Value) {
+    pub(crate) fn op(&mut self, op: Value) {
         self.instructions.push(op);
     }
 
-    fn bits(&mut self, val: &str, bits: u32) {
+    pub(crate) fn bits(&mut self, val: &str, bits: u32) {
         self.op(json!({"op": "constrain_bits", "val": val, "bits": bits}));
     }
 
     /// A 32-byte value input pair, range checked.
-    fn input32(&mut self, name: &str) {
+    pub(crate) fn input32(&mut self, name: &str) {
         let (hi, lo) = (format!("{name}_hi"), format!("{name}_lo"));
         self.input(&hi);
         self.input(&lo);
@@ -118,17 +145,21 @@ impl Section {
         self.bits(&lo, 248);
     }
 
-    fn mul(&mut self, a: &str, b: &str, output: &str) {
+    pub(crate) fn mul(&mut self, a: &str, b: &str, output: &str) {
         self.op(json!({"op": "mul", "a": a, "b": b, "output": output}));
     }
 
-    fn add(&mut self, a: &str, b: &str, output: &str) {
+    pub(crate) fn add(&mut self, a: &str, b: &str, output: &str) {
         self.op(json!({"op": "add", "a": a, "b": b, "output": output}));
+    }
+
+    pub(crate) fn eq(&mut self, a: &str, b: &str) {
+        self.op(json!({"op": "constrain_eq", "a": a, "b": b}));
     }
 
     /// `SHA256` over byte atoms of `lengths`, split into `{output}_hi` and
     /// `{output}_lo`.
-    fn persistent_hash(&mut self, lengths: &[u32], inputs: &[String], output: &str) {
+    pub(crate) fn persistent_hash(&mut self, lengths: &[u32], inputs: &[String], output: &str) {
         self.op(json!({
             "op": "persistent_hash",
             "alignment": bytes_alignment(lengths),
@@ -142,9 +173,136 @@ impl Section {
         }));
     }
 
-    #[cfg(test)]
-    fn impact(&mut self, inputs: Vec<String>) {
+    /// A field element as the 32 bytes of its little-endian encoding, split
+    /// into `{output}_hi` and `{output}_lo`.
+    pub(crate) fn field_bytes(&mut self, input: &str, output: &str) {
+        self.op(json!({"op": "to_bytes", "input": input, "output": output}));
+        self.op(json!({
+            "op": "bytes_into_natives",
+            "bytes": output,
+            "outputs": [format!("{output}_lo"), format!("{output}_hi")],
+        }));
+    }
+
+    pub(crate) fn impact(&mut self, inputs: Vec<String>) {
         self.op(json!({"op": "impact", "guard": "0x01", "inputs": inputs}));
+    }
+
+    /// The circuit with these inputs and instructions: an inner circuit of
+    /// size `2^k` if `inner_k` is given.
+    pub(crate) fn into_ir(self, inner_k: Option<u8>) -> IrSource {
+        let inputs: Vec<Value> = self
+            .inputs
+            .iter()
+            .map(|name| json!({"name": name, "type": "Scalar<BLS12-381>"}))
+            .collect();
+        let mut ir = json!({
+            "version": {"major": 4, "minor": 0},
+            "inputs": inputs,
+            "outputs": [],
+            "do_communications_commitment": false,
+            "instructions": self.instructions,
+        });
+        if let Some(k) = inner_k {
+            ir["inner"] = json!({"k": k});
+        }
+        IrSource::load(serde_json::to_vec(&ir).expect("JSON").as_slice())
+            .expect("the circuit parses")
+    }
+}
+
+/// Today's spend, as JSON.
+fn spend_v4() -> Value {
+    serde_json::from_str(SPEND_V4).expect("spend.v4.zkir is JSON")
+}
+
+/// Whether an instruction of today's spend proves the coin's membership,
+/// its ownership or its nullifier, rather than writing its transcript or
+/// committing to its value. The guarded shell drops exactly these, and a
+/// guard may take them up.
+fn proves_ownership(op: &Value) -> bool {
+    let field = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
+    match op["op"].as_str().unwrap_or("") {
+        "constrain_bits" => matches!(
+            field("val"),
+            "%sk_left_hi" | "%sk_left_lo" | "%leaf_hi" | "%leaf_lo" | "%nonce_hi" | "%nonce_lo"
+        ),
+        "constrain_to_boolean" => field("val").starts_with("%goes_left_"),
+        "constrain_eq" => field("a").starts_with("%commitment_"),
+        "persistent_hash" | "bytes_into_natives" => true,
+        "cond_select" | "transient_hash" => {
+            let out = field("output");
+            out.starts_with("%mt_") || out.starts_with("%owner_") || out.starts_with("%secret_")
+        }
+        _ => false,
+    }
+}
+
+/// Today's spend's proof of the coin's membership under `%mt_31`, its
+/// commitment as `%leaf_{hi,lo}`, its ownership and its nullifier as
+/// `%nullifier_{hi,lo}`, with the contract's address as
+/// `%contract_{hi,lo}`. Its inputs are `%sk_is_left`, `%sk_left_{hi,lo}`,
+/// the path, `%nonce_{hi,lo}`, `%color_{hi,lo}` and `%value`.
+pub(crate) fn ownership_ops() -> Vec<Value> {
+    let rename = |s: &str| match s {
+        "%sk_right_hi" => "%contract_hi".to_string(),
+        "%sk_right_lo" => "%contract_lo".to_string(),
+        other => other.to_string(),
+    };
+    spend_v4()["instructions"]
+        .as_array()
+        .expect("instructions")
+        .iter()
+        .filter(|op| proves_ownership(op))
+        .map(|op| rename_operands(op, &rename))
+        .collect()
+}
+
+/// Today's spend's proof of the coin's membership only: the path's
+/// constraints and hashes, ending in `%mt_31`.
+pub(crate) fn membership_ops() -> Vec<Value> {
+    ownership_ops()
+        .into_iter()
+        .filter(|op| {
+            let field = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
+            field("val").starts_with("%goes_left_")
+                || matches!(
+                    field("val"),
+                    "%leaf_hi" | "%leaf_lo" | "%nonce_hi" | "%nonce_lo"
+                )
+                || field("output").starts_with("%mt_")
+        })
+        .collect()
+}
+
+/// The path's inputs, as `MerklePath::field_repr` orders them.
+pub(crate) fn path_input_names() -> Vec<String> {
+    let mut names = vec!["%leaf_hi".to_string(), "%leaf_lo".to_string()];
+    for i in 0..crate::ZSWAP_TREE_HEIGHT as usize {
+        names.push(format!("%sibling_{i}"));
+        names.push(format!("%goes_left_{i}"));
+    }
+    names
+}
+
+/// `op` with every string operand renamed by `f`.
+fn rename_operands(op: &Value, f: &impl Fn(&str) -> String) -> Value {
+    match op {
+        Value::String(s) => Value::String(f(s)),
+        Value::Array(a) => Value::Array(a.iter().map(|v| rename_operands(v, f)).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, v)| {
+                    let v = if k == "op" {
+                        v.clone()
+                    } else {
+                        rename_operands(v, f)
+                    };
+                    (k.clone(), v)
+                })
+                .collect(),
+        ),
+        other => other.clone(),
     }
 }
 
@@ -173,7 +331,7 @@ fn derive_type(s: &mut Section, descriptor: &[(u32, &[String])]) {
     }
     s.persistent_hash(&lengths, &inputs, "%type");
     for half in ["hi", "lo"] {
-        s.op(json!({"op": "constrain_eq", "a": format!("%type_{half}"), "b": format!("%color_{half}")}));
+        s.eq(&format!("%type_{half}"), &format!("%color_{half}"));
     }
 }
 
@@ -185,47 +343,6 @@ fn plain_section() -> Section {
     s
 }
 
-/// The guard's arguments, in [`guard_args`](crate::guard_args) order, as
-/// the guarded circuit computes them from its own witnesses, with zero in
-/// every reserved slot.
-fn guard_arguments(s: &mut Section) -> Vec<String> {
-    // The coin's tree index: bit `i` is set iff the path turns right there.
-    let mut index = "0x00".to_string();
-    for i in 0..crate::ZSWAP_TREE_HEIGHT as usize {
-        s.op(json!({"op": "not", "a": format!("%goes_left_{i}"), "output": format!("%turn_{i}")}));
-        s.mul(
-            &format!("%turn_{i}"),
-            &imm(Fr::from(1u64 << i)),
-            &format!("%turn_w_{i}"),
-        );
-        s.add(&index, &format!("%turn_w_{i}"), &format!("%mt_index_{i}"));
-        index = format!("%mt_index_{i}");
-    }
-    let gate = |s: &mut Section, bit: &str, x: &str| {
-        let out = format!("{x}_if_{}", &bit[1..]);
-        s.mul(bit, x, &out);
-        out
-    };
-    let mut args = vec![
-        "%nonce_hi".to_string(),
-        "%nonce_lo".into(),
-        "%color_hi".into(),
-        "%color_lo".into(),
-        "%value".into(),
-        index,
-        "%nullifier_hi".into(),
-        "%nullifier_lo".into(),
-        "%sk_is_left".into(),
-    ];
-    args.push(gate(s, "%sk_is_left", "%pk_hi"));
-    args.push(gate(s, "%sk_is_left", "%pk_lo"));
-    args.push(gate(s, "%sk_is_right", "%sk_right_hi"));
-    args.push(gate(s, "%sk_is_right", "%sk_right_lo"));
-    args.extend((0..RESERVED_LEN).map(|_| imm(Fr::from(0u64))));
-    debug_assert_eq!(args.len(), GUARD_ARGS_LEN);
-    args
-}
-
 /// The guard's `vk_id` the payload `%payload_{hi,lo}` encodes, as
 /// `%payload_vk_id`. The payload must be its canonical encoding, below the
 /// field modulus, as the ledger requires of a defined descriptor: otherwise
@@ -233,24 +350,27 @@ fn guard_arguments(s: &mut Section) -> Vec<String> {
 fn payload_vk_id(s: &mut Section) {
     s.mul("%payload_hi", &imm(two_pow(248)), "%payload_hi_shifted");
     s.add("%payload_hi_shifted", "%payload_lo", "%payload_vk_id");
-    s.op(json!({"op": "to_bytes", "input": "%payload_vk_id", "output": "%payload_canonical"}));
-    s.op(json!({
-        "op": "bytes_into_natives",
-        "bytes": "%payload_canonical",
-        "outputs": ["%payload_canonical_lo", "%payload_canonical_hi"],
-    }));
+    s.field_bytes("%payload_vk_id", "%payload_canonical");
     for half in ["hi", "lo"] {
-        s.op(json!({"op": "constrain_eq", "a": format!("%payload_{half}"), "b": format!("%payload_canonical_{half}")}));
+        s.eq(
+            &format!("%payload_{half}"),
+            &format!("%payload_canonical_{half}"),
+        );
     }
 }
 
-/// The guarded circuit's section: the type's mode 1, version 1 descriptor,
-/// and the verification of the guard its payload names.
-fn guarded_section() -> Section {
+/// The guarded shell's own section: its inputs after the sender's, the
+/// type's descriptor, the published nullifier and the guard's verification.
+fn shell_section() -> Section {
     let mut s = Section::default();
+    s.input("%root");
+    s.input32("%gn");
     type_preimage_inputs(&mut s);
     s.input32("%payload");
     s.input("%factor");
+    for i in 0..GUARD_RESERVED_LEN {
+        s.input(&format!("%reserved_{i}"));
+    }
     derive_type(
         &mut s,
         &[
@@ -261,11 +381,25 @@ fn guarded_section() -> Section {
     );
     payload_vk_id(&mut s);
 
+    // The guard's nullifier, in the type's namespace.
+    s.persistent_hash(
+        &[21, 32, 32],
+        &[
+            format!("0x{}", hex::encode(GUARDED_NULLIFIER_DOMAIN_SEP)),
+            "%color_hi".into(),
+            "%color_lo".into(),
+            "%gn_hi".into(),
+            "%gn_lo".into(),
+        ],
+        "%nullifier",
+    );
+
     // The guard, verified under a private key bound to the payload, on the
-    // spend's arguments.
-    let args = guard_arguments(&mut s);
+    // spend's arguments; a user's coin names no contract.
+    s.mul("%sk_is_right", "%sk_right_hi", "%contract_hi");
+    s.mul("%sk_is_right", "%sk_right_lo", "%contract_lo");
     let mut instance = vec![imm(Fr::from(0u64))];
-    instance.extend(args);
+    instance.extend(guard_arg_names());
     s.op(json!({"op": "inner_proof", "guard": "0x01", "output": "%guard_proof"}));
     s.op(json!({"op": "assign_unbound_vk", "guard": "0x01", "k": GUARD_K, "nb_public_inputs": GUARD_PIS, "output": "%guard_vk"}));
     s.op(json!({"op": "bind_vk", "guard": "0x01", "vk": "%guard_vk", "hash": "%payload_vk_id", "output": "%guard_key"}));
@@ -275,11 +409,62 @@ fn guarded_section() -> Section {
     s
 }
 
+/// The guarded shell circuit: today's spend without the instructions that
+/// prove the coin's membership, ownership and nullifier, the root it checks
+/// being an input, with [`shell_section`] after the sender's inputs and
+/// before the nullifier's insertion.
+fn shell_ir() -> IrSource {
+    let mut ir = spend_v4();
+    let section = shell_section();
+    let mut inputs = vec![
+        json!({"name": "%sk_is_left", "type": "Scalar<BLS12-381>"}),
+        json!({"name": "%sk_right_hi", "type": "Scalar<BLS12-381>"}),
+        json!({"name": "%sk_right_lo", "type": "Scalar<BLS12-381>"}),
+    ];
+    inputs.extend(
+        section
+            .inputs
+            .iter()
+            .map(|name| json!({"name": name, "type": "Scalar<BLS12-381>"})),
+    );
+    for name in ["%color_hi", "%color_lo", "%value", "%rc"] {
+        inputs.push(json!({"name": name, "type": "Scalar<BLS12-381>"}));
+    }
+    ir["inputs"] = Value::Array(inputs);
+
+    let root = |s: &str| {
+        if s == "%mt_31" {
+            "%root".to_string()
+        } else {
+            s.to_string()
+        }
+    };
+    let mut instructions = Vec::new();
+    let mut spliced = false;
+    for op in ir["instructions"].as_array().expect("instructions") {
+        if proves_ownership(op) {
+            continue;
+        }
+        let is_not = op["op"] == "not";
+        instructions.push(rename_operands(op, &root));
+        // The section uses `%sk_is_right`, and defines the nullifier the
+        // spend inserts next.
+        if is_not {
+            instructions.extend(section.instructions.iter().cloned());
+            spliced = true;
+        }
+    }
+    assert!(spliced, "today's spend computes %sk_is_right");
+    ir["instructions"] = Value::Array(instructions);
+    IrSource::load(serde_json::to_vec(&ir).expect("JSON").as_slice())
+        .expect("the guarded shell circuit parses")
+}
+
 /// Today's spend, with `section` spliced in: its inputs before the coin, and
 /// its instructions before the segment read, after the contract address
 /// write.
 fn spliced(section: Section) -> IrSource {
-    let mut ir: Value = serde_json::from_str(SPEND_V4).expect("spend.v4.zkir is JSON");
+    let mut ir = spend_v4();
     let inputs = ir["inputs"].as_array_mut().expect("inputs");
     let at = inputs
         .iter()
@@ -300,32 +485,6 @@ fn spliced(section: Section) -> IrSource {
     }
     IrSource::load(serde_json::to_vec(&ir).expect("JSON").as_slice())
         .expect("the spliced spend circuit parses")
-}
-
-/// An example guard, for tests: it exposes its arguments, as every guard
-/// does, and proves knowledge of a secret `sk` with `transient_hash(sk) =
-/// pk`, for the `pk` fixed in the circuit. Its inputs are the arguments,
-/// then `sk`.
-#[doc(hidden)]
-pub fn secret_key_guard_ir(pk: Fr) -> IrSource {
-    let mut inputs: Vec<Value> = (0..GUARD_ARGS_LEN)
-        .map(|i| json!({"name": format!("%arg_{i}"), "type": "Scalar<BLS12-381>"}))
-        .collect();
-    inputs.push(json!({"name": "%sk", "type": "Scalar<BLS12-381>"}));
-    let args: Vec<String> = (0..GUARD_ARGS_LEN).map(|i| format!("%arg_{i}")).collect();
-    let ir = json!({
-        "version": {"major": 4, "minor": 0},
-        "inputs": inputs,
-        "outputs": [],
-        "do_communications_commitment": false,
-        "instructions": [
-            {"op": "impact", "guard": "0x01", "inputs": args},
-            {"op": "transient_hash", "inputs": ["%sk"], "output": "%pk"},
-            {"op": "constrain_eq", "a": "%pk", "b": imm(pk)},
-        ],
-        "inner": {"k": GUARD_K},
-    });
-    IrSource::load(serde_json::to_vec(&ir).expect("JSON").as_slice()).expect("the guard parses")
 }
 
 /// Keys a guard, and proves it on `args` with the extra `witnesses` its
@@ -352,7 +511,8 @@ pub async fn prove_guard(
 }
 
 /// The proof preimage of a guard on `args`, for a guard that exposes its
-/// arguments, with `private` its private witnesses.
+/// arguments as its first impact, with `inputs` its inputs (its arguments,
+/// then its witnesses) and `private` its private transcript.
 pub fn guard_preimage(args: &[Fr], inputs: Vec<Fr>, private: Vec<Fr>) -> ProofPreimage {
     ProofPreimage {
         inputs,
@@ -385,7 +545,7 @@ pub fn spend_ir(guarded: bool) -> &'static IrSource {
     static PLAIN: OnceLock<IrSource> = OnceLock::new();
     static GUARDED: OnceLock<IrSource> = OnceLock::new();
     if guarded {
-        GUARDED.get_or_init(|| spliced(guarded_section()))
+        GUARDED.get_or_init(shell_ir)
     } else {
         PLAIN.get_or_init(|| spliced(plain_section()))
     }
@@ -576,11 +736,7 @@ mod tests {
     #[test]
     fn spend_circuits_parse() {
         for guarded in [false, true] {
-            let ir = spliced(if guarded {
-                guarded_section()
-            } else {
-                plain_section()
-            });
+            let ir = spend_ir(guarded);
             assert_eq!(ir.inner_vk_slots(), guarded as usize);
             assert_eq!(ir.accumulator_count(), guarded as usize);
         }

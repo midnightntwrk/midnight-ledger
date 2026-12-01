@@ -79,7 +79,7 @@ impl ZswapTransient {
                 let coin = value_to_qualified_shielded_coininfo(coin)?;
                 let preimage =
                     crate::custom_spend::value_to_shielded_token_type_preimage(preimage)?;
-                let guard = crate::custom_spend::value_to_guard_proof(guard)?;
+                let guard = crate::custom_spend::value_to_guarded_spend(guard)?;
                 Ok(ZswapTransient(ZswapTransientTypes::UnprovenTransient(
                     Box::new(zswap::Transient::new_from_contract_owned_output(
                         &mut OsRng,
@@ -423,7 +423,7 @@ impl ZswapInput {
         let coin = value_to_qualified_shielded_coininfo(coin)?;
         let addr = from_hex_ser(contract)?;
         let preimage = crate::custom_spend::value_to_shielded_token_type_preimage(preimage)?;
-        let guard = crate::custom_spend::value_to_guard_proof(guard)?;
+        let guard = crate::custom_spend::value_to_guarded_spend(guard)?;
         Ok(ZswapInput(ZswapInputTypes::UnprovenInput(
             zswap::Input::new_contract_owned(
                 &mut OsRng,

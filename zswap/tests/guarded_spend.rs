@@ -11,8 +11,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The guarded spend circuit spends a coin of a guarded type only with a
-//! proof of the guard its descriptor names, on the spend's arguments.
+//! The guarded shell circuit spends a coin of a guarded type only with a
+//! proof of the guard its descriptor names, on the spend's arguments. The
+//! guard here is PoC 1, the hash-preimage guard.
 //!
 //! Each guarded proof needs about 19 GB: run this test on its own.
 
@@ -24,11 +25,12 @@ use coin_structure::coin::{Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo}
 use coin_structure::contract::ContractAddress;
 use coin_structure::custom_spend::{ShieldedTokenTypePreimage, SpendRuleDescriptor};
 use coin_structure::transfer::{Recipient, SenderEvidence};
+use midnight_zswap::guards::{preimage_guard_inputs, preimage_guard_ir};
 use midnight_zswap::prove::ZswapResolver;
-use midnight_zswap::spend_ir::{
-    guard_payload, prove_guard, prove_spend, prove_spend_unchecked, secret_key_guard_ir,
+use midnight_zswap::spend_ir::{guard_payload, prove_guard, prove_spend, prove_spend_unchecked};
+use midnight_zswap::{
+    GUARD_RESERVED_LEN, GuardedSpend, Input, ZSWAP_EXPECTED_FILES, guard_args, guarded_nullifier,
 };
-use midnight_zswap::{GUARD_ARGS_LEN, Input, ZSWAP_EXPECTED_FILES, guard_args};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use std::sync::Arc;
@@ -36,7 +38,7 @@ use storage::db::InMemoryDB;
 use transient_crypto::curve::Fr;
 use transient_crypto::hash::transient_hash;
 use transient_crypto::merkle_tree::MerkleTree;
-use transient_crypto::proofs::{DeferredAccumulator, Proof, ProofPreimage};
+use transient_crypto::proofs::{DeferredAccumulator, Proof, ProofPreimage, Zkir};
 
 fn params() -> ZswapResolver {
     ZswapResolver(
@@ -84,12 +86,9 @@ async fn guarded_spends_verify_exactly_with_their_guard() {
     let mut rng = StdRng::seed_from_u64(0x9a);
     let params = params();
     let contract = ContractAddress(HashOutput(rng.r#gen()));
-    let sk: Fr = rng.r#gen();
-    let guard = secret_key_guard_ir(transient_hash(&[sk]));
-    let zeros = vec![Fr::from(0u64); GUARD_ARGS_LEN];
-    let (_, guard_vk) = prove_guard(rng.clone(), &params, &guard, &zeros, &[sk])
-        .await
-        .expect("the guard accepts its secret");
+    let x: Fr = rng.r#gen();
+    let guard = preimage_guard_ir(transient_hash(&[x]));
+    let guard_vk = guard.keygen_vk(&params).await.expect("guard keygen");
     let gated = ShieldedTokenTypePreimage {
         contract_address: ContractAddress(HashOutput(rng.r#gen())),
         domain_sep: HashOutput(rng.r#gen()),
@@ -98,8 +97,17 @@ async fn guarded_spends_verify_exactly_with_their_guard() {
         )),
     };
     let (coin, tree) = held_coin(&mut rng, &gated, contract);
-    let args = guard_args(&coin, &SenderEvidence::Contract(contract));
-    let spend = |guard, rng: &mut StdRng| {
+    let info = CoinInfo::from(&coin);
+    let sender = SenderEvidence::Contract(contract);
+    let nullifier = info.nullifier(&sender);
+    let root = tree.root().unwrap();
+    let path = tree
+        .path_for_leaf(0, ((), info.commitment(&Recipient::Contract(contract)).0))
+        .unwrap();
+    let reserved = vec![Fr::from(0u64); GUARD_RESERVED_LEN];
+    let args = guard_args(&info, root, nullifier, Some(contract), &reserved);
+    let witnesses = preimage_guard_inputs(&coin, &sender, &path, x);
+    let spend = |proof, rng: &mut StdRng| {
         Input::<ProofPreimage, InMemoryDB>::new_contract_owned(
             rng,
             &coin,
@@ -107,16 +115,22 @@ async fn guarded_spends_verify_exactly_with_their_guard() {
             contract,
             &tree,
             &gated,
-            Some(guard),
+            Some(GuardedSpend {
+                proof,
+                nullifier,
+                reserved: reserved.clone(),
+            }),
         )
         .expect("spend construction")
     };
 
-    // A proof of the guard on the spend's arguments spends the coin.
-    let (good, _) = prove_guard(rng.clone(), &params, &guard, &args, &[sk])
+    // A proof of the guard on the spend's arguments spends the coin, and
+    // publishes the guard's nullifier in the type's namespace.
+    let (good, _) = prove_guard(rng.clone(), &params, &guard, &args, &witnesses)
         .await
         .unwrap();
     let input = spend(good, &mut rng);
+    assert_eq!(input.nullifier, guarded_nullifier(coin.type_, nullifier));
     let (proof, _) = prove_spend(rng.clone(), &params, &input.proof)
         .await
         .expect("a guarded coin proves with its guard");
@@ -140,12 +154,13 @@ async fn guarded_spends_verify_exactly_with_their_guard() {
     plain.accumulators.clear();
     assert!(proven(&input, plain).well_formed(0).is_err());
 
-    // A proof of the guard on other arguments: an honest prover refuses it,
-    // and the ledger refuses what a dishonest one makes of it, by the
-    // accumulator's pairing check.
+    // A valid guard proof on other arguments (here a reserved one, which
+    // this guard does not read): an honest prover refuses it, and the ledger
+    // refuses what a dishonest one makes of it, by the accumulator's pairing
+    // check.
     let mut other_args = args.clone();
-    other_args[0] = other_args[0] + Fr::from(1u64);
-    let (wrong_args, _) = prove_guard(rng.clone(), &params, &guard, &other_args, &[sk])
+    *other_args.last_mut().unwrap() = Fr::from(1u64);
+    let (wrong_args, _) = prove_guard(rng.clone(), &params, &guard, &other_args, &witnesses)
         .await
         .unwrap();
     let input = spend(wrong_args, &mut rng);
@@ -163,10 +178,17 @@ async fn guarded_spends_verify_exactly_with_their_guard() {
     assert!(format!("{err:?}").contains("pairing"), "{err:?}");
 
     // A proof of another guard does not bind to the descriptor.
-    let other = secret_key_guard_ir(transient_hash(&[sk + Fr::from(1u64)]));
-    let (wrong_guard, _) = prove_guard(rng.clone(), &params, &other, &args, &[sk + Fr::from(1u64)])
-        .await
-        .unwrap();
+    let y = x + Fr::from(1u64);
+    let other = preimage_guard_ir(transient_hash(&[y]));
+    let (wrong_guard, _) = prove_guard(
+        rng.clone(),
+        &params,
+        &other,
+        &args,
+        &preimage_guard_inputs(&coin, &sender, &path, y),
+    )
+    .await
+    .unwrap();
     assert!(
         prove_spend(rng.clone(), &params, &spend(wrong_guard, &mut rng).proof)
             .await

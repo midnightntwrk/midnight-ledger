@@ -17,8 +17,9 @@ use crate::filter_invalid;
 use crate::structure::*;
 use crate::{ZSWAP_TREE_HEIGHT, ciphertext_to_field};
 use base_crypto::fab::AlignedValue;
+use base_crypto::hash::persistent_hash;
 use coin_structure::coin::{
-    self, Commitment, Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo,
+    self, Commitment, Info as CoinInfo, Nullifier, QualifiedInfo as QualifiedCoinInfo,
     SecretKey as CoinSecretKey, ShieldedTokenType,
 };
 use coin_structure::contract::ContractAddress;
@@ -151,8 +152,8 @@ impl AuthorizedClaim<ProofPreimage> {
 
 impl<D: DB> Input<ProofPreimage, D> {
     /// Spends a coin a contract holds. `preimage` is the preimage of the
-    /// coin's type, which the spend re-derives; `guard` is the guard proof
-    /// a guarded type requires, which selects the guarded spend circuit.
+    /// coin's type, which the spend re-derives; `guard` is the guarded spend
+    /// a guarded type requires, which selects the guarded shell circuit.
     #[allow(clippy::too_many_arguments)]
     #[instrument(skip(rng, guard))]
     pub fn new_contract_owned<A: Debug + Storable<D>, R: Rng + CryptoRng + ?Sized>(
@@ -162,7 +163,7 @@ impl<D: DB> Input<ProofPreimage, D> {
         contract: ContractAddress,
         tree: &MerkleTree<A, D>,
         preimage: &ShieldedTokenTypePreimage,
-        guard: Option<GuardProof>,
+        guard: Option<GuardedSpend>,
     ) -> Result<Self, OfferCreationFailed> {
         Self::new_from_secret_key::<A, R>(
             rng,
@@ -201,9 +202,21 @@ impl<D: DB> Input<ProofPreimage, D> {
         sk: SenderEvidence<'_>,
         tree: &MerkleTree<A, D>,
         preimage: &ShieldedTokenTypePreimage,
-        guard: Option<GuardProof>,
+        guard: Option<GuardedSpend>,
     ) -> Result<Self, OfferCreationFailed> {
-        let extra_inputs = spend_extra_inputs(rng, &coin.type_, preimage, guard.is_some())?;
+        check_type_preimage(&coin.type_, preimage)?;
+        match (&preimage.descriptor, guard) {
+            (None, None) => {}
+            (None, Some(_)) => return Err(OfferCreationFailed::UnexpectedGuardProof(coin.type_)),
+            (Some(_), None) => return Err(OfferCreationFailed::GuardProofRequired(coin.type_)),
+            (Some(_), Some(guard)) => {
+                let contract = match sk {
+                    SenderEvidence::Contract(addr) => Some(addr),
+                    SenderEvidence::User(_) => None,
+                };
+                return Self::new_guarded(rng, coin, segment, contract, tree, preimage, guard);
+            }
+        }
         let rc_e: EmbeddedFr = rng.r#gen();
         let rc = Fr::try_from(rc_e).expect("Fr should be larger than EmbeddedFr");
         let nullifier = CoinInfo::from(coin).nullifier(&sk);
@@ -214,32 +227,14 @@ impl<D: DB> Input<ProofPreimage, D> {
         );
         let merkle_tree_root = tree.root().ok_or(OfferCreationFailed::TreeNotRehashed)?;
         debug!("spending contract-owned coin");
-        let mut public_transcript_prog: Vec<Op<ResultModeVerify, D>> = Vec::new();
-        public_transcript_prog.extend(
-            HistoricMerkleTree_check_root!(
-                [Key::Value(ZSWAP_IDX_MERKLE_TREE.into())],
-                false,
-                32,
-                [u8; 32],
-                merkle_tree_root
-            )
-            .into_iter()
-            .map(|op: Op<ResultModeGather, D>| op.translate(|()| true.into())),
+        let mut public_transcript_prog = spend_transcript::<D>(
+            merkle_tree_root,
+            nullifier,
+            match &sk {
+                SenderEvidence::Contract(addr) => Some(*addr),
+                SenderEvidence::User(_) => None,
+            },
         );
-        public_transcript_prog.extend(Set_insert!(
-            [Key::Value(ZSWAP_IDX_NULLIFIERS.into())],
-            false,
-            [u8; 32],
-            nullifier
-        ));
-        if let SenderEvidence::Contract(addr) = &sk {
-            public_transcript_prog.extend(Cell_write!(
-                [Key::Value(ZSWAP_IDX_CONTRACT_ADDR.into())],
-                false,
-                ContractAddress,
-                *addr
-            ));
-        }
         public_transcript_prog.extend(segment_binding_transcript::<D>(
             segment.unwrap_or(0),
             value_commitment,
@@ -249,33 +244,28 @@ impl<D: DB> Input<ProofPreimage, D> {
         let path = tree
             .path_for_leaf(coin.mt_index, ((), hash))
             .map_err(OfferCreationFailed::InvalidIndex)?;
+        let mut type_inputs = Vec::new();
+        preimage.domain_sep.field_repr(&mut type_inputs);
+        preimage.contract_address.0.field_repr(&mut type_inputs);
         let mut inputs = Vec::with_capacity(
-            sk.field_size() + path.field_size() + extra_inputs.len() + coin_info.field_size() + 1,
+            sk.field_size() + path.field_size() + type_inputs.len() + coin_info.field_size() + 1,
         );
         sk.field_repr(&mut inputs);
         path.field_repr(&mut inputs);
-        inputs.extend(extra_inputs);
+        inputs.extend(type_inputs);
         coin_info.field_repr(&mut inputs);
         inputs.push(rc);
         let public_transcript_inputs = transcript_field_repr(public_transcript_prog.into_iter());
-        let (inner_proofs, inner_vks) = match &guard {
-            None => (vec![], vec![]),
-            Some(g) => (vec![g.inner_proof()], vec![g.inner_vk()]),
-        };
         let proof_preimage = ProofPreimage {
             inputs,
             private_transcript: Vec::new(),
             public_transcript_inputs,
             public_transcript_outputs: vec![true.into(), segment.unwrap_or(0).into()],
-            inner_proofs,
-            inner_vks,
+            inner_proofs: vec![],
+            inner_vks: vec![],
             binding_input: 0.into(),
             communications_commitment: None,
-            key_location: KeyLocation(Cow::Borrowed(if guard.is_some() {
-                GUARDED_SPEND_KEY_LOCATION
-            } else {
-                PLAIN_SPEND_KEY_LOCATION
-            })),
+            key_location: KeyLocation(Cow::Borrowed(PLAIN_SPEND_KEY_LOCATION)),
         };
         let inp = Input {
             nullifier,
@@ -289,20 +279,122 @@ impl<D: DB> Input<ProofPreimage, D> {
         };
         Ok(inp)
     }
+
+    /// Spends a coin of a guarded type through the guarded shell circuit:
+    /// held by `contract`, or by a user if `None`. The spend takes no coin
+    /// secret key: `guard` proves the coin's membership under the tree's
+    /// root, its ownership and its nullifier, which the spend publishes in
+    /// the coin type's namespace.
+    #[allow(clippy::too_many_arguments)]
+    #[instrument(skip(rng, guard))]
+    pub fn new_guarded<A: Debug + Storable<D>, R: Rng + CryptoRng + ?Sized>(
+        rng: &mut R,
+        coin: &QualifiedCoinInfo,
+        segment: Option<u16>,
+        contract: Option<ContractAddress>,
+        tree: &MerkleTree<A, D>,
+        preimage: &ShieldedTokenTypePreimage,
+        guard: GuardedSpend,
+    ) -> Result<Self, OfferCreationFailed> {
+        check_type_preimage(&coin.type_, preimage)?;
+        let Some(descriptor) = preimage.descriptor else {
+            return Err(OfferCreationFailed::UnexpectedGuardProof(coin.type_));
+        };
+        if guard.reserved.len() != GUARD_RESERVED_LEN {
+            return Err(OfferCreationFailed::MalformedGuardedSpend(coin.type_));
+        }
+        let rc_e: EmbeddedFr = rng.r#gen();
+        let rc = Fr::try_from(rc_e).expect("Fr should be larger than EmbeddedFr");
+        let nullifier = guarded_nullifier(coin.type_, guard.nullifier);
+        let value_commitment = Pedersen::commit(
+            &(coin.type_, segment.unwrap_or(0)),
+            &coin.value.into(),
+            &rc_e,
+        );
+        let merkle_tree_root = tree.root().ok_or(OfferCreationFailed::TreeNotRehashed)?;
+        let mut public_transcript_prog =
+            spend_transcript::<D>(merkle_tree_root, nullifier, contract);
+        public_transcript_prog.extend(segment_binding_transcript::<D>(
+            segment.unwrap_or(0),
+            value_commitment,
+        ));
+        // The shell's inputs: the sender, then the shell's own, then the
+        // coin's type and value and the value commitment's randomness.
+        let mut inputs = vec![Fr::from(contract.is_none() as u64)];
+        contract.unwrap_or_default().field_repr(&mut inputs);
+        merkle_tree_root.0.field_repr(&mut inputs);
+        guard.nullifier.field_repr(&mut inputs);
+        preimage.domain_sep.field_repr(&mut inputs);
+        preimage.contract_address.0.field_repr(&mut inputs);
+        descriptor.payload.field_repr(&mut inputs);
+        inputs.push(rng.r#gen());
+        inputs.extend(guard.reserved.iter().copied());
+        coin.type_.field_repr(&mut inputs);
+        inputs.push(Fr::from(coin.value));
+        inputs.push(rc);
+        let proof_preimage = ProofPreimage {
+            inputs,
+            private_transcript: Vec::new(),
+            public_transcript_inputs: transcript_field_repr(public_transcript_prog.into_iter()),
+            public_transcript_outputs: vec![true.into(), segment.unwrap_or(0).into()],
+            inner_proofs: vec![guard.proof.inner_proof()],
+            inner_vks: vec![guard.proof.inner_vk()],
+            binding_input: 0.into(),
+            communications_commitment: None,
+            key_location: KeyLocation(Cow::Borrowed(GUARDED_SPEND_KEY_LOCATION)),
+        };
+        Ok(Input {
+            nullifier,
+            value_commitment,
+            contract_address: contract.map(Sp::new),
+            merkle_tree_root,
+            proof: Arc::new(proof_preimage),
+        })
+    }
 }
 
-/// The spend's proof preimage inputs between the Merkle path and the coin:
-/// the type's preimage, and for the guarded circuit, the descriptor's
-/// payload and the accumulator's randomising factor.
-///
-/// A type with a descriptor takes the guarded circuit and a guard proof; a
-/// type without one, the plain circuit and none.
-fn spend_extra_inputs<R: Rng + CryptoRng + ?Sized>(
-    rng: &mut R,
+/// The spend transcript's ops before the segment binding: the root check,
+/// the nullifier's insertion and, for a contract's coin, its address.
+fn spend_transcript<D: DB>(
+    merkle_tree_root: transient_crypto::merkle_tree::MerkleTreeDigest,
+    nullifier: Nullifier,
+    contract: Option<ContractAddress>,
+) -> Vec<Op<ResultModeVerify, D>> {
+    let mut prog: Vec<Op<ResultModeVerify, D>> = Vec::new();
+    prog.extend(
+        HistoricMerkleTree_check_root!(
+            [Key::Value(ZSWAP_IDX_MERKLE_TREE.into())],
+            false,
+            32,
+            [u8; 32],
+            merkle_tree_root
+        )
+        .into_iter()
+        .map(|op: Op<ResultModeGather, D>| op.translate(|()| true.into())),
+    );
+    prog.extend(Set_insert!(
+        [Key::Value(ZSWAP_IDX_NULLIFIERS.into())],
+        false,
+        [u8; 32],
+        nullifier
+    ));
+    if let Some(addr) = contract {
+        prog.extend(Cell_write!(
+            [Key::Value(ZSWAP_IDX_CONTRACT_ADDR.into())],
+            false,
+            ContractAddress,
+            addr
+        ));
+    }
+    prog
+}
+
+/// Refuses a type preimage that does not derive `token_type`, or whose
+/// descriptor the ledger does not define.
+fn check_type_preimage(
     token_type: &ShieldedTokenType,
     preimage: &ShieldedTokenTypePreimage,
-    has_guard_proof: bool,
-) -> Result<Vec<Fr>, OfferCreationFailed> {
+) -> Result<(), OfferCreationFailed> {
     if preimage.token_type() != *token_type {
         return Err(OfferCreationFailed::TypePreimageMismatch(*token_type));
     }
@@ -311,52 +403,62 @@ fn spend_extra_inputs<R: Rng + CryptoRng + ?Sized>(
     {
         return Err(OfferCreationFailed::UndefinedSpendRule(*descriptor));
     }
-    let mut inputs = Vec::new();
-    preimage.domain_sep.field_repr(&mut inputs);
-    preimage.contract_address.0.field_repr(&mut inputs);
-    match (&preimage.descriptor, has_guard_proof) {
-        (None, false) => {}
-        (None, true) => return Err(OfferCreationFailed::UnexpectedGuardProof(*token_type)),
-        (Some(_), false) => return Err(OfferCreationFailed::GuardProofRequired(*token_type)),
-        (Some(descriptor), true) => {
-            descriptor.payload.field_repr(&mut inputs);
-            inputs.push(rng.r#gen());
-        }
-    }
-    Ok(inputs)
+    Ok(())
 }
 
 /// The number of reserved arguments a guard is handed.
-pub(crate) const RESERVED_LEN: usize = 16;
+pub const GUARD_RESERVED_LEN: usize = 16;
 
-/// The number of arguments a guard is handed: `coin` (6 fields),
-/// `nullifier` (2), `spender` (5) and `reserved` (16).
-pub const GUARD_ARGS_LEN: usize = 6 + 2 + 5 + RESERVED_LEN;
+/// The number of arguments a guard is handed: the coin's type (2 fields),
+/// value (1), the tree's root (1), the nullifier (2), the spender (3) and the
+/// reserved arguments (16).
+pub const GUARD_ARGS_LEN: usize = 2 + 1 + 1 + 2 + 3 + GUARD_RESERVED_LEN;
 
-/// The arguments the guarded spend circuit hands a coin's guard, in the
+/// The domain separator of a guarded spend's published nullifier.
+const GUARDED_NULLIFIER_DOMAIN_SEP: &[u8; 21] = b"midnight:zswap-gn[v1]";
+
+/// The nullifier a guarded spend publishes for a coin of `token_type` whose
+/// guard proves `nullifier`: `SHA256("midnight:zswap-gn[v1]" ‖ token_type ‖
+/// nullifier)`. No guard can publish another type's nullifiers.
+pub fn guarded_nullifier(token_type: ShieldedTokenType, nullifier: Nullifier) -> Nullifier {
+    Nullifier(persistent_hash(
+        &[
+            &GUARDED_NULLIFIER_DOMAIN_SEP[..],
+            &token_type.0.0,
+            &nullifier.0.0,
+        ]
+        .concat(),
+    ))
+}
+
+/// The arguments the guarded shell circuit hands a coin's guard, in the
 /// ledger's field encoding, in order:
 ///
-/// - `coin: QualifiedShieldedCoinInfo`, with its commitment tree index;
-/// - `nullifier: Bytes<32>`;
-/// - `spender: Either<ZswapCoinPublicKey, ContractAddress>`: `is_left`, the
-///   key, then the address, the branch not taken zero;
-/// - `reserved: Vector<16, Field>`, zero for version 1.
+/// - `type: Bytes<32>`, the coin's type, which the shell derived;
+/// - `value: Uint<128>`, the coin's value, which the shell commits to;
+/// - `root: Field`, the commitment tree's root the spend names;
+/// - `nullifier: Bytes<32>`, the nullifier the guard proves;
+/// - `spender: Either<[], ContractAddress>`: `is_left` for a user's coin,
+///   then the contract's address, zero for a user's coin;
+/// - `reserved: Vector<16, Field>`, as the spend supplies them.
 ///
 /// A guard proof for a spend is a proof of the guard on these arguments,
 /// with binding input zero.
-pub fn guard_args(coin: &QualifiedCoinInfo, sender: &SenderEvidence<'_>) -> Vec<Fr> {
+pub fn guard_args(
+    coin: &CoinInfo,
+    root: transient_crypto::merkle_tree::MerkleTreeDigest,
+    nullifier: Nullifier,
+    contract: Option<ContractAddress>,
+    reserved: &[Fr],
+) -> Vec<Fr> {
     let mut args = Vec::with_capacity(GUARD_ARGS_LEN);
-    coin.field_repr(&mut args);
-    CoinInfo::from(coin).nullifier(sender).field_repr(&mut args);
-    let (is_left, coin_key, contract) = match Recipient::from(sender.clone()) {
-        Recipient::User(pk) => (true, pk, ContractAddress::default()),
-        Recipient::Contract(addr) => (false, Default::default(), addr),
-    };
-    args.push(Fr::from(is_left as u64));
-    coin_key.field_repr(&mut args);
-    contract.field_repr(&mut args);
-    args.extend([Fr::from(0u64); RESERVED_LEN]);
-    debug_assert_eq!(args.len(), GUARD_ARGS_LEN);
+    coin.type_.field_repr(&mut args);
+    args.push(Fr::from(coin.value));
+    args.push(root.0);
+    nullifier.field_repr(&mut args);
+    args.push(Fr::from(contract.is_none() as u64));
+    contract.unwrap_or_default().field_repr(&mut args);
+    args.extend(reserved.iter().copied());
     args
 }
 
@@ -498,7 +600,7 @@ impl<D: DB> Transient<ProofPreimage, D> {
         segment: Option<u16>,
         output: Output<ProofPreimage, D>,
         preimage: &ShieldedTokenTypePreimage,
-        guard: Option<GuardProof>,
+        guard: Option<GuardedSpend>,
     ) -> Result<Self, OfferCreationFailed> {
         let tree = MerkleTree::<(), InMemoryDB>::blank(ZSWAP_TREE_HEIGHT)
             .try_update_hash(0, output.coin_com.0, ())

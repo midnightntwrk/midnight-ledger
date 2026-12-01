@@ -259,10 +259,10 @@ mod tests {
         };
 
         for guarded in [false, true] {
-            // A guarded type needs a guard: an example one, keyed first, as
-            // its key determines the type.
-            let sk = Fr::from(7u64);
-            let guard = crate::spend_ir::secret_key_guard_ir(transient_hash(&[sk]));
+            // A guarded type needs a guard: the hash-preimage guard, keyed
+            // first, as its key determines the type.
+            let x = Fr::from(7u64);
+            let guard = crate::guards::preimage_guard_ir(transient_hash(&[x]));
             let descriptor = if guarded {
                 let vk = guard.keygen_vk(&resolver).await.unwrap();
                 Some(SpendRuleDescriptor::guard(
@@ -289,12 +289,25 @@ mod tests {
                 .expect("updating hash on non-collapsed tree should always succeed")
                 .rehash();
             let guard_proof = if guarded {
-                let args = crate::guard_args(&qcoin, &SenderEvidence::Contract(Default::default()));
+                let sender = SenderEvidence::Contract(Default::default());
+                let nullifier = coin.nullifier(&sender);
+                let reserved = vec![Fr::from(0u64); crate::GUARD_RESERVED_LEN];
+                let root = tree.root().unwrap();
+                let args =
+                    crate::guard_args(&coin, root, nullifier, Some(Default::default()), &reserved);
+                let path = tree
+                    .path_for_leaf(0, ((), coin.commitment(&recipient).0))
+                    .unwrap();
+                let witnesses = crate::guards::preimage_guard_inputs(&qcoin, &sender, &path, x);
                 let (proof, _) =
-                    crate::spend_ir::prove_guard(rng.split(), &resolver, &guard, &args, &[sk])
+                    crate::spend_ir::prove_guard(rng.split(), &resolver, &guard, &args, &witnesses)
                         .await
                         .unwrap();
-                Some(proof)
+                Some(GuardedSpend {
+                    proof,
+                    nullifier,
+                    reserved,
+                })
             } else {
                 None
             };

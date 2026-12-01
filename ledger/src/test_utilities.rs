@@ -283,6 +283,33 @@ impl<D: DB> TestState<D> {
         preimage: ShieldedTokenTypePreimage,
         amount: u128,
     ) {
+        let owner = self.zswap_keys.coin_public_key();
+        let enc = self.zswap_keys.enc_public_key();
+        self.pay_shielded(rng, preimage, amount, owner, Some(enc));
+    }
+
+    /// Pays the coin key `owner` `amount` of the shielded type `preimage`
+    /// derives, outside any mint and with no ciphertext, so that this wallet
+    /// does not track the coin: the coin, at its index in the ledger's
+    /// commitment tree.
+    pub fn rewards_shielded_to(
+        &mut self,
+        rng: &mut (impl Rng + CryptoRng),
+        preimage: ShieldedTokenTypePreimage,
+        amount: u128,
+        owner: coin_structure::coin::PublicKey,
+    ) -> coin_structure::coin::QualifiedInfo {
+        self.pay_shielded(rng, preimage, amount, owner, None)
+    }
+
+    fn pay_shielded(
+        &mut self,
+        rng: &mut (impl Rng + CryptoRng),
+        preimage: ShieldedTokenTypePreimage,
+        amount: u128,
+        owner: coin_structure::coin::PublicKey,
+        enc: Option<transient_crypto::encryption::PublicKey>,
+    ) -> coin_structure::coin::QualifiedInfo {
         let token = preimage.token_type();
         self.shielded_preimages.insert(token, preimage);
         let coin = CoinInfo {
@@ -290,14 +317,8 @@ impl<D: DB> TestState<D> {
             value: amount,
             type_: token,
         };
-        let output = zswap::Output::<_, D>::new(
-            rng,
-            &coin,
-            Some(0u16),
-            &self.zswap_keys.coin_public_key(),
-            Some(self.zswap_keys.enc_public_key()),
-        )
-        .expect("output creation must succeed");
+        let output = zswap::Output::<_, D>::new(rng, &coin, Some(0u16), &owner, enc)
+            .expect("output creation must succeed");
         let offer = zswap::Offer {
             inputs: vec![].into(),
             outputs: vec![output].into(),
@@ -319,6 +340,7 @@ impl<D: DB> TestState<D> {
             ..WellFormedStrictness::default()
         };
         self.assert_apply(&tx, strictness);
+        coin.qualify(self.ledger.zswap.first_free - 1)
     }
 
     pub fn fast_forward(&mut self, dur: Duration) {

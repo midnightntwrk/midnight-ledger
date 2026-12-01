@@ -93,6 +93,7 @@ pub enum OfferCreationFailed {
     UndefinedSpendRule(SpendRuleDescriptor),
     GuardProofRequired(ShieldedTokenType),
     UnexpectedGuardProof(ShieldedTokenType),
+    MalformedGuardedSpend(ShieldedTokenType),
 }
 
 impl Display for OfferCreationFailed {
@@ -125,6 +126,11 @@ impl Display for OfferCreationFailed {
             UnexpectedGuardProof(token_type) => write!(
                 formatter,
                 "token type {token_type:?} has no guard, so its spend takes no guard proof"
+            ),
+            MalformedGuardedSpend(token_type) => write!(
+                formatter,
+                "a guarded spend of token type {token_type:?} must supply exactly {} reserved guard arguments",
+                crate::GUARD_RESERVED_LEN
             ),
         }
     }

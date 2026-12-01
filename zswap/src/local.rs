@@ -239,8 +239,8 @@ impl<D: DB> State<D> {
     /// Spends a coin this wallet holds.
     ///
     /// Every shielded spend re-derives the coin's type from `preimage`.
-    /// `guard` is the guard proof a guarded type requires, which selects the
-    /// guarded spend circuit; a type without a descriptor takes none.
+    /// `guard` is the guarded spend a guarded type requires, which selects
+    /// the guarded shell circuit; a type without a descriptor takes none.
     #[instrument(skip(self, rng, guard))]
     pub fn spend<R: Rng + CryptoRng + ?Sized>(
         &self,
@@ -249,7 +249,7 @@ impl<D: DB> State<D> {
         coin: &QualifiedCoinInfo,
         segment: Option<u16>,
         preimage: &ShieldedTokenTypePreimage,
-        guard: Option<GuardProof>,
+        guard: Option<GuardedSpend>,
     ) -> Result<(State<D>, Input<ProofPreimage, D>), OfferCreationFailed> {
         self.spend_from_tree(
             rng,
@@ -272,7 +272,7 @@ impl<D: DB> State<D> {
         segment: Option<u16>,
         tree: &MerkleTree<(), D>,
         preimage: &ShieldedTokenTypePreimage,
-        guard: Option<GuardProof>,
+        guard: Option<GuardedSpend>,
     ) -> Result<(State<D>, Input<ProofPreimage, D>), OfferCreationFailed> {
         let inp = Input::new_from_secret_key(
             rng,
@@ -300,7 +300,7 @@ impl<D: DB> State<D> {
         segment: Option<u16>,
         output: Output<ProofPreimage, D>,
         preimage: &ShieldedTokenTypePreimage,
-        guard: Option<GuardProof>,
+        guard: Option<GuardedSpend>,
     ) -> Result<(State<D>, Transient<ProofPreimage, D>), OfferCreationFailed> {
         let tree = MerkleTree::blank(ZSWAP_TREE_HEIGHT)
             .try_update_hash(0, output.coin_com.0, ())

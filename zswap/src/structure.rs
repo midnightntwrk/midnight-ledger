@@ -317,6 +317,23 @@ impl GuardProof {
     }
 }
 
+/// What a spend through the guarded shell circuit takes beyond the coin and
+/// its type's preimage. The guard, not the shell, proves the coin's
+/// membership, its ownership and its nullifier, so the spend takes no coin
+/// secret key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuardedSpend {
+    /// A proof of the type's guard on the spend's
+    /// [`guard_args`](crate::guard_args).
+    pub proof: GuardProof,
+    /// The nullifier the guard proves; the spend publishes it in the coin
+    /// type's namespace (see [`guarded_nullifier`](crate::guarded_nullifier)).
+    pub nullifier: Nullifier,
+    /// The guard's [`GUARD_RESERVED_LEN`](crate::GUARD_RESERVED_LEN) reserved
+    /// arguments. The shell passes them through unchecked.
+    pub reserved: Vec<Fr>,
+}
+
 impl<P> Debug for AuthorizedClaim<P> {
     fn fmt(&self, formatter: &mut Formatter) -> fmt::Result {
         write!(

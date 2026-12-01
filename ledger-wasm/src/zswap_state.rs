@@ -374,7 +374,7 @@ impl ZswapLocalState {
     ) -> Result<JsValue, JsError> {
         let coin: QualifiedCoinInfo = value_to_qualified_shielded_coininfo(coin)?;
         let preimage = crate::custom_spend::value_to_shielded_token_type_preimage(preimage)?;
-        let guard = crate::custom_spend::value_to_guard_proof(guard)?;
+        let guard = crate::custom_spend::value_to_guarded_spend(guard)?;
         let (succ, inp) = self.0.spend(
             &mut OsRng,
             &secret_keys.try_into()?,
@@ -404,7 +404,7 @@ impl ZswapLocalState {
     ) -> Result<JsValue, JsError> {
         let coin: QualifiedCoinInfo = value_to_qualified_shielded_coininfo(coin)?;
         let preimage = crate::custom_spend::value_to_shielded_token_type_preimage(preimage)?;
-        let guard = crate::custom_spend::value_to_guard_proof(guard)?;
+        let guard = crate::custom_spend::value_to_guarded_spend(guard)?;
         let (succ, tra) = self.0.spend_from_output(
             &mut OsRng,
             &secret_keys.try_into()?,

@@ -11,82 +11,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The arguments a guard is handed, and which spends a wallet builds for
-//! which token types.
+//! Which spends a wallet builds for which token types, and what a guarded
+//! spend publishes.
 
 use base_crypto::hash::HashOutput;
-use coin_structure::coin::{Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo, SecretKey};
+use coin_structure::coin::{Info as CoinInfo, Nullifier, QualifiedInfo as QualifiedCoinInfo};
 use coin_structure::contract::ContractAddress;
 use coin_structure::custom_spend::{ShieldedTokenTypePreimage, SpendRuleDescriptor};
-use coin_structure::transfer::{Recipient, SenderEvidence};
+use coin_structure::transfer::Recipient;
 use midnight_zswap::error::OfferCreationFailed;
 use midnight_zswap::{
-    GUARD_ARGS_LEN, GUARDED_SPEND_KEY_LOCATION, GuardProof, Input, PLAIN_SPEND_KEY_LOCATION,
-    guard_args,
+    GUARD_RESERVED_LEN, GUARDED_SPEND_KEY_LOCATION, GuardProof, GuardedSpend, Input,
+    PLAIN_SPEND_KEY_LOCATION, guarded_nullifier,
 };
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
-use std::borrow::Cow;
 use storage::db::InMemoryDB;
 use transient_crypto::curve::Fr;
 use transient_crypto::merkle_tree::MerkleTree;
 use transient_crypto::proofs::ProofPreimage;
-use transient_crypto::repr::FieldRepr;
-
-fn fields<T: FieldRepr>(value: &T) -> Vec<Fr> {
-    let mut out = Vec::new();
-    value.field_repr(&mut out);
-    out
-}
-
-fn coin(rng: &mut StdRng) -> QualifiedCoinInfo {
-    CoinInfo {
-        nonce: rng.r#gen(),
-        type_: rng.r#gen(),
-        value: rng.r#gen::<u64>() as u128,
-    }
-    .qualify(rng.gen_range(0..1024))
-}
-
-/// `guard(coin, nullifier, spender, reserved: Vector<16, Field>)`, in the
-/// ledger's field encoding.
-#[test]
-fn guard_arguments_follow_the_guard_header() {
-    let mut rng = StdRng::seed_from_u64(0x9a);
-    assert_eq!(GUARD_ARGS_LEN, 6 + 2 + 5 + 16);
-    let zero = Fr::from(0u64);
-
-    let sk = SecretKey(rng.r#gen());
-    let user = SenderEvidence::User(Cow::Borrowed(&sk));
-    let qcoin = coin(&mut rng);
-    let args = guard_args(&qcoin, &user);
-    assert_eq!(args.len(), GUARD_ARGS_LEN);
-    assert_eq!(args[..6], fields(&qcoin)[..]);
-    assert_eq!(
-        args[6..8],
-        fields(&CoinInfo::from(&qcoin).nullifier(&user))[..]
-    );
-    let Recipient::User(pk) = Recipient::from(user.clone()) else {
-        unreachable!()
-    };
-    assert_eq!(args[8], Fr::from(1u64));
-    assert_eq!(args[9..11], fields(&pk)[..]);
-    assert_eq!(args[11..13], [zero; 2]);
-    assert_eq!(args[13..], [zero; 16]);
-
-    let contract = ContractAddress(HashOutput(rng.r#gen()));
-    let held = SenderEvidence::Contract(contract);
-    let args = guard_args(&qcoin, &held);
-    assert_eq!(args.len(), GUARD_ARGS_LEN);
-    assert_eq!(
-        args[6..8],
-        fields(&CoinInfo::from(&qcoin).nullifier(&held))[..]
-    );
-    assert_eq!(args[8], zero);
-    assert_eq!(args[9..11], [zero; 2]);
-    assert_eq!(args[11..13], fields(&contract)[..]);
-    assert_eq!(args[13..], [zero; 16]);
-}
 
 /// A contract-held coin of the type `preimage` derives, at index 0 of a
 /// one-leaf tree.
@@ -113,7 +56,7 @@ fn spend(
     tree: &MerkleTree<(), InMemoryDB>,
     contract: ContractAddress,
     preimage: &ShieldedTokenTypePreimage,
-    guard: Option<GuardProof>,
+    guard: Option<GuardedSpend>,
 ) -> Result<Input<ProofPreimage, InMemoryDB>, OfferCreationFailed> {
     Input::new_contract_owned(rng, coin, None, contract, tree, preimage, guard)
 }
@@ -133,9 +76,14 @@ fn the_descriptor_selects_the_spend_circuit() {
         descriptor: Some(SpendRuleDescriptor::guard(HashOutput([5u8; 32]))),
         ..unguarded
     };
-    let proof = GuardProof {
-        verifier_key: vec![1, 2, 3],
-        proof: vec![4, 5, 6],
+    let guard_nullifier: Nullifier = rng.r#gen();
+    let proof = GuardedSpend {
+        proof: GuardProof {
+            verifier_key: vec![1, 2, 3],
+            proof: vec![4, 5, 6],
+        },
+        nullifier: guard_nullifier,
+        reserved: vec![Fr::from(0u64); GUARD_RESERVED_LEN],
     };
 
     let (coin, tree) = held_coin(&mut rng, &unguarded, contract);
@@ -164,6 +112,13 @@ fn the_descriptor_selects_the_spend_circuit() {
     assert_eq!(input.proof.key_location.0, GUARDED_SPEND_KEY_LOCATION);
     assert_eq!(input.proof.inner_proofs.len(), 1);
     assert_eq!(input.proof.inner_vks.len(), 1);
+    // It publishes the guard's nullifier, in the type's namespace, and
+    // takes no secret: the guard proves ownership.
+    assert_eq!(
+        input.nullifier,
+        guarded_nullifier(gcoin.type_, guard_nullifier)
+    );
+    assert_eq!(input.contract_address.as_deref(), Some(&contract));
 
     // The preimage must derive the coin's type, and its descriptor must be
     // one the ledger defines.

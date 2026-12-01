@@ -22,7 +22,7 @@ use hex::{FromHex, ToHex};
 use serde::Deserialize;
 use serde_wasm_bindgen::from_value;
 use wasm_bindgen::prelude::*;
-use zswap::GuardProof;
+use zswap::{GUARD_RESERVED_LEN, GuardProof, GuardedSpend};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -35,11 +35,12 @@ struct PreShieldedTokenTypePreimage {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct PreGuardProof {
+struct PreGuardedSpend {
     #[serde(with = "serde_bytes")]
     verifier_key: Vec<u8>,
     #[serde(with = "serde_bytes")]
     proof: Vec<u8>,
+    nullifier: String,
 }
 
 fn descriptor_from_hex(descriptor_hex: &str) -> Result<SpendRuleDescriptor, JsError> {
@@ -67,15 +68,21 @@ pub fn value_to_shielded_token_type_preimage(
     })
 }
 
-/// Reads an optional `GuardProof`: `{ verifierKey, proof }`.
-pub fn value_to_guard_proof(value: Option<JsValue>) -> Result<Option<GuardProof>, JsError> {
+/// Reads an optional `GuardedSpend`: `{ verifierKey, proof, nullifier }`,
+/// the guard's proof and the nullifier it proves. Its reserved arguments are
+/// zero.
+pub fn value_to_guarded_spend(value: Option<JsValue>) -> Result<Option<GuardedSpend>, JsError> {
     let Some(value) = value.filter(|v| !v.is_undefined() && !v.is_null()) else {
         return Ok(None);
     };
-    let pre: PreGuardProof = from_value(value)?;
-    Ok(Some(GuardProof {
-        verifier_key: pre.verifier_key,
-        proof: pre.proof,
+    let pre: PreGuardedSpend = from_value(value)?;
+    Ok(Some(GuardedSpend {
+        proof: GuardProof {
+            verifier_key: pre.verifier_key,
+            proof: pre.proof,
+        },
+        nullifier: from_hex_ser(&pre.nullifier)?,
+        reserved: vec![Default::default(); GUARD_RESERVED_LEN],
     }))
 }
 
