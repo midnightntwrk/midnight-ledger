@@ -273,5 +273,5 @@ const wasmProverWorker = {
     console.log(`finished individual proof in ${(tn - t0) / 1000}s`);
     return result;
   },
-  lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => undefined
+  lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => TestResource.circuitAt(keyLocation)
 };

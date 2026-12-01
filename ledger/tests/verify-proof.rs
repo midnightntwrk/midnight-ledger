@@ -36,7 +36,7 @@ use midnight_ledger::structure::{
     ContractDeploy, INITIAL_PARAMETERS, ProofVersioned, Signature, Transaction,
 };
 use midnight_ledger::test_utilities::{
-    PUBLIC_PARAMS, Resolver, TestState, Tx, test_intents, tx_prove,
+    PUBLIC_PARAMS, Resolver, TestState, Tx, circuits_of_every_ir_version, test_intents, tx_prove,
 };
 use midnight_ledger::verify::WellFormedStrictness;
 use midnight_ledger_v10 as midnight_ledger;
@@ -271,21 +271,45 @@ async fn contract_call_verifying_an_inner_proof() {
 }
 
 /// Regenerates the TypeScript integration tests' fixtures in
-/// `integration-tests/resources/verify-proof`. Ignored, as it overwrites them:
+/// `integration-tests/resources`. Ignored, as it overwrites them:
 ///
 /// ```text
-/// cargo test -p midnight-ledger-v10 --features proving --test verify-proof \
+/// cargo test --release -p midnight-ledger-v10 --features proving --test verify-proof \
 ///     -- --ignored write_integration_test_fixtures
 /// ```
+///
+/// - `verify-proof/{deploy,call}.tx` are the transactions of
+///   [`deploy_and_call`].
+/// - `circuits/ir-<version>.{prover,verifier,bzkir}` is the key material of
+///   every circuit of [`circuits_of_every_ir_version`], so the TypeScript
+///   tests prove the calls the `proving_versions` ratchet proves.
 #[tokio::test]
-#[ignore = "writes integration-tests/resources/verify-proof; run on purpose"]
+#[ignore = "writes integration-tests/resources; run on purpose"]
 async fn write_integration_test_fixtures() {
+    let resources =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../integration-tests/resources");
+    let write = |dir: &str, file: String, bytes: &[u8]| {
+        let dir = resources.join(dir);
+        std::fs::create_dir_all(&dir).expect("create fixture directory");
+        std::fs::write(dir.join(file), bytes).expect("write fixture");
+    };
+
     let (_, deploy_tx, call_tx) = deploy_and_call().await;
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../integration-tests/resources/verify-proof");
     for (name, tx) in [("deploy", &deploy_tx), ("call", &call_tx)] {
         let mut bytes = Vec::new();
         serialize::tagged_serialize(tx, &mut bytes).expect("in-memory serialization");
-        std::fs::write(dir.join(format!("{name}.tx")), bytes).expect("write fixture");
+        write("verify-proof", format!("{name}.tx"), &bytes);
+    }
+
+    for (name, material) in circuits_of_every_ir_version().await {
+        // "IR 4.0" is served to the TypeScript tests as `ir-4.0`.
+        let name = name.to_lowercase().replace(' ', "-");
+        for (ext, bytes) in [
+            ("prover", &material.prover_key),
+            ("verifier", &material.verifier_key),
+            ("bzkir", &material.ir_source),
+        ] {
+            write("circuits", format!("{name}.{ext}"), bytes);
+        }
     }
 }

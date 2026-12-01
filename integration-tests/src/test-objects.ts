@@ -58,7 +58,7 @@ import * as fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v4';
-import { generateHex, loadBinaryFile } from './test-utils';
+import { generateHex, loadBinaryFile } from './test-utils.js';
 
 export const VERSION_HEADER = '0200';
 export const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
@@ -340,9 +340,17 @@ export class Static {
   });
 }
 
-/** Test circuits from `zkir-precompiles`, by key location, as `<precompile dir>/<circuit>`. */
+/**
+ * The circuits of `circuits_of_every_ir_version` in `ledger/src/test_utilities.rs`, by key location.
+ * Each is for a call whose transcript is one `noop`, and is keyed the way its IR version was keyed
+ * when it was current, so the verifier keys span every version the ledger supports.
+ */
 const TEST_CIRCUITS = {
-  noop: 'noop/noop'
+  'ir-2.0': { verifierKey: 6, proof: 'V2' },
+  'ir-2.1': { verifierKey: 6, proof: 'V2' },
+  'ir-2.2': { verifierKey: 7, proof: 'V3' },
+  'ir-3.1': { verifierKey: 7, proof: 'V3' },
+  'ir-4.0': { verifierKey: 8, proof: 'V4' }
 } as const;
 
 export type TestCircuit = keyof typeof TEST_CIRCUITS;
@@ -364,32 +372,27 @@ export class TestResource {
   static taggedVerifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
     new Uint8Array([...new TextEncoder().encode(`midnight:verifier-key[v${keyVersion}]:`), 16, 0, 0, 0, 0]);
 
-  /**
-   * Key material of a hand-rolled zkir-v3 circuit from `zkir-precompiles`, keyed with a `verifier-key[v8]`
-   * by the `test-artifacts` Nix package that `MIDNIGHT_LEDGER_TEST_STATIC_DIR` points at.
-   */
+  /** Every test circuit, with the verifier key version it is keyed with and the proof version a call to it gets. */
+  static circuits = (): { name: TestCircuit; verifierKey: 6 | 7 | 8; proof: 'V2' | 'V3' | 'V4' }[] =>
+    (Object.keys(TEST_CIRCUITS) as TestCircuit[]).map((name) => ({ name, ...TEST_CIRCUITS[name] }));
+
+  /** Key material of a test circuit, as written to `resources/circuits` by `ledger/tests/verify-proof.rs`. */
   static circuit = (name: TestCircuit): ProvingKeyMaterial => {
     const cached = testCircuitCache.get(name);
     if (cached !== undefined) {
       return cached;
     }
-    const staticDir = process.env.MIDNIGHT_LEDGER_TEST_STATIC_DIR;
-    if (!staticDir) {
-      throw new Error(
-        `MIDNIGHT_LEDGER_TEST_STATIC_DIR must point at the test-artifacts Nix package to load test circuit '${name}'`
-      );
-    }
-    const [dir, circuit] = TEST_CIRCUITS[name].split('/');
-    const read = (subdir: string, ext: string): Uint8Array =>
-      new Uint8Array(readFileSync(path.join(staticDir, dir, subdir, `${circuit}.${ext}`)));
-    const material = {
-      proverKey: read('keys', 'prover'),
-      verifierKey: read('keys', 'verifier'),
-      ir: read('zkir', 'bzkir')
-    };
+    // Resolved from the package root, as the WASM prover worker loads this module from `dist`.
+    const read = (ext: string): Uint8Array =>
+      new Uint8Array(readFileSync(path.resolve(process.cwd(), 'resources/circuits', `${name}.${ext}`)));
+    const material = { proverKey: read('prover'), verifierKey: read('verifier'), ir: read('bzkir') };
     testCircuitCache.set(name, material);
     return material;
   };
+
+  /** A real verifier key of the given version: that of the newest test circuit keyed with it. */
+  static verifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
+    TestResource.circuit(({ 6: 'ir-2.1', 7: 'ir-3.1', 8: 'ir-4.0' } as const)[keyVersion]).verifierKey;
 
   /** Key material for `keyLocation` if it names a test circuit; `undefined` for a built-in key. */
   static circuitAt = (keyLocation: string): ProvingKeyMaterial | undefined =>
@@ -397,7 +400,7 @@ export class TestResource {
 
   /**
    * Transactions proven in Rust as `ledger/tests/verify-proof.rs` does, against a contract whose circuit
-   * runs `verify_proof`, so the call's proof carries one deferred accumulator.
+   * verifies another proof, so the call's proof carries one deferred accumulator.
    */
   static verifyProofTx = (name: 'deploy' | 'call'): Transaction<SignatureEnabled, Proof, PreBinding> =>
     Transaction.deserialize(

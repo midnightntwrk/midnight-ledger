@@ -13,60 +13,75 @@
 
 import '@/setup-proving';
 import { type ContractAddress, ContractOperation, Transaction } from '@midnightntwrk/ledger';
+import { useWasmProving } from '@/config';
 import { prove } from '@/proof-provider';
 import { TestResource } from '@/test-objects';
 import { TestState } from '@/test/utils/TestState';
 import { deployOperation, firstCall, noopCallTx, unbalancedStrictness } from '@/test/utils/contracts';
 
 /**
- * Proves against `resources/circuits/noop`, whose only public input is what a `noop` transcript
- * field-reprs to. The WASM ledger has no `proof-verifying`, so applying checks the proof's shape only.
+ * Proves a one-`noop` call against each circuit in `resources/circuits`. The WASM ledger has no
+ * `proof-verifying`, so applying checks a proof's shape only; `proving_versions.rs` verifies the same calls.
  */
 describe('Ledger API - ContractCalls [@slow][@proving]', () => {
-  const CIRCUIT = 'noop';
-  let state: TestState;
-  let op: ContractOperation;
-  let addr: ContractAddress;
+  // The WASM prover is zkir-v4 alone; older IR is only proven by the proof server.
+  const circuits = TestResource.circuits().filter(({ proof }) => !useWasmProving || proof === 'V4');
+  const PROOF_SHAPE = {
+    V2: /^V2\(Proof\(\[[^\]]+\]\)\)$/,
+    V3: /^V3\(Proof\(\[[^\]]+\]\)\)$/,
+    V4: /^V4\(Proof \{ bytes: \[[^\]]+\], accumulators: \[\] \}\)$/
+  };
 
-  beforeEach(() => {
-    state = TestState.new();
-    op = new ContractOperation();
-    op.verifierKey = TestResource.circuit(CIRCUIT).verifierKey;
-    addr = deployOperation(state, CIRCUIT, op);
+  describe.each(circuits)('against the $name circuit, keyed with a verifier-key[v$verifierKey]', (circuit) => {
+    let state: TestState;
+    let op: ContractOperation;
+    let addr: ContractAddress;
+
+    beforeEach(() => {
+      state = TestState.new();
+      op = new ContractOperation();
+      op.verifierKey = TestResource.circuit(circuit.name).verifierKey;
+      addr = deployOperation(state, circuit.name, op);
+    });
+
+    /**
+     * @given A deployed operation keyed with a verifier key of this version and an unproven noop call
+     * @when Proving it and applying it
+     * @then Should yield a proof of the version that goes with the key, and succeed
+     */
+    test(`should prove a call as a ${circuit.proof} proof and apply it`, async () => {
+      const proven = await prove(noopCallTx(state, addr, circuit.name, op, circuit.name));
+
+      expect(firstCall(proven).proof.toString(true)).toMatch(PROOF_SHAPE[circuit.proof]);
+      state.assertApply(proven, unbalancedStrictness());
+    });
+
+    /**
+     * @given A proven call
+     * @when Serializing and deserializing it
+     * @then Should keep its string representation and still apply
+     */
+    test('should survive a serialization round trip', async () => {
+      const proven = await prove(noopCallTx(state, addr, circuit.name, op, circuit.name));
+
+      const deserialized = Transaction.deserialize('signature', 'proof', 'pre-binding', proven.serialize());
+
+      expect(deserialized.toString()).toEqual(proven.toString());
+      state.assertApply(deserialized, unbalancedStrictness());
+    });
   });
 
   /**
-   * @given A deployed operation keyed with a verifier-key[v8] and an unproven noop call
-   * @when Proving it through the proof server and applying it
-   * @then Should yield a V4 proof without accumulators and succeed
-   */
-  test('should prove a call against a v8 key and apply it', async () => {
-    const proven = await prove(noopCallTx(state, addr, CIRCUIT, op, CIRCUIT));
-
-    expect(firstCall(proven).proof.toString(true)).toMatch(/^V4\(Proof \{ bytes: \[[^\]]+\], accumulators: \[\] \}\)$/);
-    state.assertApply(proven, unbalancedStrictness());
-  });
-
-  /**
-   * @given A proven call
-   * @when Serializing and deserializing it
-   * @then Should keep its string representation and still apply
-   */
-  test('should survive a serialization round trip', async () => {
-    const proven = await prove(noopCallTx(state, addr, CIRCUIT, op, CIRCUIT));
-
-    const deserialized = Transaction.deserialize('signature', 'proof', 'pre-binding', proven.serialize());
-
-    expect(deserialized.toString()).toEqual(proven.toString());
-    state.assertApply(deserialized, unbalancedStrictness());
-  });
-
-  /**
-   * @given An unproven call carrying an inner proof for a circuit without verify_proof
+   * @given An unproven call to the IR 4.0 circuit, carrying an inner proof the circuit does not read
    * @when Proving it
    * @then Should be rejected by the prover for the unconsumed witness
    */
   test('should refuse to prove a call whose inner proofs the circuit does not consume', async () => {
+    const CIRCUIT = 'ir-4.0';
+    const state = TestState.new();
+    const op = new ContractOperation();
+    op.verifierKey = TestResource.circuit(CIRCUIT).verifierKey;
+    const addr = deployOperation(state, CIRCUIT, op);
     const withInnerProof = noopCallTx(state, addr, CIRCUIT, op, CIRCUIT, [new Uint8Array([1, 2, 3])]);
 
     await expect(prove(withInnerProof)).rejects.toThrow(/Expected 0 proof witnesses .*received 1/);

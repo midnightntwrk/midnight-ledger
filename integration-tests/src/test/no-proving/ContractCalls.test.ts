@@ -86,6 +86,13 @@ describe('Ledger API - ContractCalls', () => {
       state.assertApply(TestResource.verifyProofTx('deploy'), unbalancedStrictness());
     });
 
+    /** A `verifier-key[v8]` is its tag, a SCALE compact length, then a little-endian u32 accumulator count. */
+    const accumulatorCount = (verifierKey: Uint8Array): number => {
+      const body = Buffer.from(verifierKey).subarray('midnight:verifier-key[v8]:'.length);
+      const lengthBytes = [1, 2, 4][body[0] % 4];
+      return body.readUInt32LE(lengthBytes);
+    };
+
     const withLastProofByteFlipped = <S extends Signaturish, B extends Bindingish>(
       tx: Transaction<S, Proof, B>
     ): Uint8Array => {
@@ -98,7 +105,7 @@ describe('Ledger API - ContractCalls', () => {
     };
 
     /**
-     * @given The Rust-proven call against a verify_proof circuit
+     * @given The Rust-proven call against a circuit that verifies one inner proof
      * @when Reading its proof
      * @then Should be a V4 proof with exactly one deferred accumulator
      */
@@ -110,7 +117,20 @@ describe('Ledger API - ContractCalls', () => {
     });
 
     /**
-     * @given A ledger with the verify_proof contract deployed
+     * @given The deployed operation's verifier-key[v8] and the key of a circuit verifying no proof
+     * @when Reading the accumulator count each key starts with
+     * @then Should be one, as many as the call's proof carries, and zero
+     */
+    test('should be keyed for as many accumulators as its proof carries', () => {
+      const { address } = firstCall(TestResource.verifyProofTx('call'));
+      const deployedKey = state.ledger.index(address)!.operation('verify')!.verifierKey;
+
+      expect(accumulatorCount(deployedKey)).toEqual(1);
+      expect(accumulatorCount(TestResource.verifierKey(8))).toEqual(0);
+    });
+
+    /**
+     * @given A ledger with the contract deployed
      * @when Applying the proven call
      * @then Should succeed
      */
