@@ -43,7 +43,7 @@ describe('Ledger API - VerifierKeyInsert', () => {
     ['v4', 7],
     ['v5', 8]
   ] as const)('should construct with a %s verifier key', (version, keyVersion) => {
-    const verifierKey = new ContractOperationVersionedVerifierKey(version, TestResource.verifierKey(keyVersion));
+    const verifierKey = new ContractOperationVersionedVerifierKey(version, TestResource.realVerifierKey(keyVersion));
 
     const verifierKeyInsert = new VerifierKeyInsert('operation', verifierKey);
 

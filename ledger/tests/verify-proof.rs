@@ -270,26 +270,17 @@ async fn contract_call_verifying_an_inner_proof() {
     state.assert_apply(&tx, strictness);
 }
 
-/// Regenerates the TypeScript integration tests' fixtures in
-/// `integration-tests/resources`. Ignored, as it overwrites them:
-///
-/// ```text
-/// cargo test --release -p midnight-ledger-v10 --features proving --test verify-proof \
-///     -- --ignored write_integration_test_fixtures
-/// ```
-///
-/// - `verify-proof/{deploy,call}.tx` are the transactions of
-///   [`deploy_and_call`].
-/// - `circuits/ir-<version>.{prover,verifier,bzkir}` is the key material of
-///   every circuit of [`circuits_of_every_ir_version`], so the TypeScript
-///   tests prove the calls the `proving_versions` ratchet proves.
+/// Writes the transactions of [`deploy_and_call`] and the key material of
+/// [`circuits_of_every_ir_version`] under `$MIDNIGHT_LEDGER_FIXTURES_DIR`.
 #[tokio::test]
-#[ignore = "writes integration-tests/resources; run on purpose"]
-async fn write_integration_test_fixtures() {
-    let resources =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../integration-tests/resources");
+#[ignore = "writes files; needs MIDNIGHT_LEDGER_FIXTURES_DIR"]
+async fn write_fixtures() {
+    let fixtures_dir = std::path::PathBuf::from(
+        std::env::var_os("MIDNIGHT_LEDGER_FIXTURES_DIR")
+            .expect("MIDNIGHT_LEDGER_FIXTURES_DIR should name the directory to write to"),
+    );
     let write = |dir: &str, file: String, bytes: &[u8]| {
-        let dir = resources.join(dir);
+        let dir = fixtures_dir.join(dir);
         std::fs::create_dir_all(&dir).expect("create fixture directory");
         std::fs::write(dir.join(file), bytes).expect("write fixture");
     };
@@ -302,14 +293,13 @@ async fn write_integration_test_fixtures() {
     }
 
     for (name, material) in circuits_of_every_ir_version().await {
-        // "IR 4.0" is served to the TypeScript tests as `ir-4.0`.
-        let name = name.to_lowercase().replace(' ', "-");
+        let file_stem = name.to_lowercase().replace(' ', "-");
         for (ext, bytes) in [
             ("prover", &material.prover_key),
             ("verifier", &material.verifier_key),
             ("bzkir", &material.ir_source),
         ] {
-            write("circuits", format!("{name}.{ext}"), bytes);
+            write("circuits", format!("{file_stem}.{ext}"), bytes);
         }
     }
 }

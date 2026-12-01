@@ -342,15 +342,14 @@ export class Static {
 
 /**
  * The circuits of `circuits_of_every_ir_version` in `ledger/src/test_utilities.rs`, by key location.
- * Each is for a call whose transcript is one `noop`, and is keyed the way its IR version was keyed
- * when it was current, so the verifier keys span every version the ledger supports.
+ * Each takes a one-`noop` call and is keyed the way its IR version was when it was current.
  */
 const TEST_CIRCUITS = {
-  'ir-2.0': { verifierKey: 6, proof: 'V2' },
-  'ir-2.1': { verifierKey: 6, proof: 'V2' },
-  'ir-2.2': { verifierKey: 7, proof: 'V3' },
-  'ir-3.1': { verifierKey: 7, proof: 'V3' },
-  'ir-4.0': { verifierKey: 8, proof: 'V4' }
+  'ir-2.0': { verifierKeyVersion: 6, proofVersion: 'V2' },
+  'ir-2.1': { verifierKeyVersion: 6, proofVersion: 'V2' },
+  'ir-2.2': { verifierKeyVersion: 7, proofVersion: 'V3' },
+  'ir-3.1': { verifierKeyVersion: 7, proofVersion: 'V3' },
+  'ir-4.0': { verifierKeyVersion: 8, proofVersion: 'V4' }
 } as const;
 
 export type TestCircuit = keyof typeof TEST_CIRCUITS;
@@ -372,11 +371,9 @@ export class TestResource {
   static taggedVerifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
     new Uint8Array([...new TextEncoder().encode(`midnight:verifier-key[v${keyVersion}]:`), 16, 0, 0, 0, 0]);
 
-  /** Every test circuit, with the verifier key version it is keyed with and the proof version a call to it gets. */
-  static circuits = (): { name: TestCircuit; verifierKey: 6 | 7 | 8; proof: 'V2' | 'V3' | 'V4' }[] =>
+  static circuits = (): { name: TestCircuit; verifierKeyVersion: 6 | 7 | 8; proofVersion: 'V2' | 'V3' | 'V4' }[] =>
     (Object.keys(TEST_CIRCUITS) as TestCircuit[]).map((name) => ({ name, ...TEST_CIRCUITS[name] }));
 
-  /** Key material of a test circuit, as written to `resources/circuits` by `ledger/tests/verify-proof.rs`. */
   static circuit = (name: TestCircuit): ProvingKeyMaterial => {
     const cached = testCircuitCache.get(name);
     if (cached !== undefined) {
@@ -390,18 +387,13 @@ export class TestResource {
     return material;
   };
 
-  /** A real verifier key of the given version: that of the newest test circuit keyed with it. */
-  static verifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
+  static realVerifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
     TestResource.circuit(({ 6: 'ir-2.1', 7: 'ir-3.1', 8: 'ir-4.0' } as const)[keyVersion]).verifierKey;
 
-  /** Key material for `keyLocation` if it names a test circuit; `undefined` for a built-in key. */
   static circuitAt = (keyLocation: string): ProvingKeyMaterial | undefined =>
     isTestCircuit(keyLocation) ? TestResource.circuit(keyLocation) : undefined;
 
-  /**
-   * Transactions proven in Rust as `ledger/tests/verify-proof.rs` does, against a contract whose circuit
-   * verifies another proof, so the call's proof carries one deferred accumulator.
-   */
+  /** Transactions proven by `ledger/tests/verify-proof.rs`; the call's proof carries one deferred accumulator. */
   static verifyProofTx = (name: 'deploy' | 'call'): Transaction<SignatureEnabled, Proof, PreBinding> =>
     Transaction.deserialize(
       'signature',

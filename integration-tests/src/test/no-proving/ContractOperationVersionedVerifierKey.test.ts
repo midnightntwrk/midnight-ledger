@@ -48,7 +48,7 @@ describe('Ledger API - ContractOperationVersionedVerifierKey', () => {
     ['v4', 7],
     ['v5', 8]
   ] as const)('should construct with version %s and a real verifier-key[v%i]', (version, keyVersion) => {
-    const key = TestResource.verifierKey(keyVersion);
+    const key = TestResource.realVerifierKey(keyVersion);
     const versionedKey = new ContractOperationVersionedVerifierKey(version, key);
 
     expect(versionedKey.version).toEqual(version);
@@ -68,7 +68,7 @@ describe('Ledger API - ContractOperationVersionedVerifierKey', () => {
     ['v5', 8, 6],
     ['v5', 8, 7]
   ] as const)('should reject as %s, which takes verifier-key[v%i], a verifier-key[v%i]', (version, expected, given) => {
-    expect(() => new ContractOperationVersionedVerifierKey(version, TestResource.verifierKey(given))).toThrow(
+    expect(() => new ContractOperationVersionedVerifierKey(version, TestResource.realVerifierKey(given))).toThrow(
       `expected header tag 'midnight:verifier-key[v${expected}]:'`
     );
   });

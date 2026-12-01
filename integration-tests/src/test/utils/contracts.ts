@@ -59,7 +59,6 @@ export const deployOperation = (state: TestState, entryPoint: string, op: Contra
   return deploy.address;
 };
 
-/** An unproven transaction calling `entryPoint` with a single `noop`, the least a call can carry. */
 export const noopCallTx = (
   state: TestState,
   address: ContractAddress,

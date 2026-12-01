@@ -25,14 +25,14 @@ import { deployOperation, firstCall, noopCallTx, unbalancedStrictness } from '@/
  */
 describe('Ledger API - ContractCalls [@slow][@proving]', () => {
   // The WASM prover is zkir-v4 alone; older IR is only proven by the proof server.
-  const circuits = TestResource.circuits().filter(({ proof }) => !useWasmProving || proof === 'V4');
+  const circuits = TestResource.circuits().filter(({ proofVersion }) => !useWasmProving || proofVersion === 'V4');
   const PROOF_SHAPE = {
     V2: /^V2\(Proof\(\[[^\]]+\]\)\)$/,
     V3: /^V3\(Proof\(\[[^\]]+\]\)\)$/,
     V4: /^V4\(Proof \{ bytes: \[[^\]]+\], accumulators: \[\] \}\)$/
   };
 
-  describe.each(circuits)('against the $name circuit, keyed with a verifier-key[v$verifierKey]', (circuit) => {
+  describe.each(circuits)('against the $name circuit, keyed with a verifier-key[v$verifierKeyVersion]', (circuit) => {
     let state: TestState;
     let op: ContractOperation;
     let addr: ContractAddress;
@@ -49,10 +49,10 @@ describe('Ledger API - ContractCalls [@slow][@proving]', () => {
      * @when Proving it and applying it
      * @then Should yield a proof of the version that goes with the key, and succeed
      */
-    test(`should prove a call as a ${circuit.proof} proof and apply it`, async () => {
+    test(`should prove a call as a ${circuit.proofVersion} proof and apply it`, async () => {
       const proven = await prove(noopCallTx(state, addr, circuit.name, op, circuit.name));
 
-      expect(firstCall(proven).proof.toString(true)).toMatch(PROOF_SHAPE[circuit.proof]);
+      expect(firstCall(proven).proof.toString(true)).toMatch(PROOF_SHAPE[circuit.proofVersion]);
       state.assertApply(proven, unbalancedStrictness());
     });
 

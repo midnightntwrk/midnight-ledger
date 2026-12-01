@@ -109,7 +109,7 @@ describe('Ledger API - ContractOperation', () => {
      * @then Should read back the same bytes, also after a serialization round trip
      */
     test.each(KEY_VERSIONS)('should hold a real verifier-key[v%i] through a round trip', (keyVersion) => {
-      const key = TestResource.verifierKey(keyVersion);
+      const key = TestResource.realVerifierKey(keyVersion);
       const contractOperation = new ContractOperation();
       contractOperation.verifierKey = key;
 
@@ -128,12 +128,12 @@ describe('Ledger API - ContractOperation', () => {
     test.each(ORDERS)('should expose the newest key when set in order v%i, v%i, v%i', (...order) => {
       const contractOperation = new ContractOperation();
       order.forEach((keyVersion) => {
-        contractOperation.verifierKey = TestResource.verifierKey(keyVersion);
+        contractOperation.verifierKey = TestResource.realVerifierKey(keyVersion);
       });
 
-      expect(contractOperation.verifierKey).toEqual(TestResource.verifierKey(8));
+      expect(contractOperation.verifierKey).toEqual(TestResource.realVerifierKey(8));
       expect(ContractOperation.deserialize(contractOperation.serialize()).verifierKey).toEqual(
-        TestResource.verifierKey(8)
+        TestResource.realVerifierKey(8)
       );
     });
 
@@ -144,10 +144,10 @@ describe('Ledger API - ContractOperation', () => {
      */
     test('should not let an older key replace a newer one', () => {
       const contractOperation = new ContractOperation();
-      contractOperation.verifierKey = TestResource.verifierKey(7);
-      contractOperation.verifierKey = TestResource.verifierKey(6);
+      contractOperation.verifierKey = TestResource.realVerifierKey(7);
+      contractOperation.verifierKey = TestResource.realVerifierKey(6);
 
-      expect(contractOperation.verifierKey).toEqual(TestResource.verifierKey(7));
+      expect(contractOperation.verifierKey).toEqual(TestResource.realVerifierKey(7));
     });
 
     /**
@@ -157,7 +157,7 @@ describe('Ledger API - ContractOperation', () => {
      */
     test('should replace a key by another of the same version', () => {
       const contractOperation = new ContractOperation();
-      contractOperation.verifierKey = TestResource.verifierKey(8);
+      contractOperation.verifierKey = TestResource.realVerifierKey(8);
       contractOperation.verifierKey = TestResource.operationVerifierKey();
 
       expect(contractOperation.verifierKey).toEqual(TestResource.operationVerifierKey());

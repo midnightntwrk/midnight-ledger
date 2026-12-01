@@ -126,7 +126,7 @@ describe('Ledger API - ContractCalls', () => {
       const deployedKey = state.ledger.index(address)!.operation('verify')!.verifierKey;
 
       expect(accumulatorCount(deployedKey)).toEqual(1);
-      expect(accumulatorCount(TestResource.verifierKey(8))).toEqual(0);
+      expect(accumulatorCount(TestResource.realVerifierKey(8))).toEqual(0);
     });
 
     /**

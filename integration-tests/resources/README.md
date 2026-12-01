@@ -1,11 +1,12 @@
 # Test fixtures
 
 Everything here except `sample_vk.verifier` is written by one ignored Rust test. Regenerate it after a
-change to the transaction, proof or key formats:
+change to the transaction, proof or key formats, from the repository root:
 
 ```console
-$ cargo test --release -p midnight-ledger-v10 --features proving --test verify-proof \
-    -- --ignored write_integration_test_fixtures
+$ MIDNIGHT_LEDGER_FIXTURES_DIR="$PWD/integration-tests/resources" \
+    cargo test --release -p midnight-ledger-v10 --features proving --test verify-proof \
+    -- --ignored write_fixtures
 ```
 
 It needs the public parameters up to 2^18, which `MIDNIGHT_PP` or the local parameter cache provides.
