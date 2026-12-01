@@ -49,12 +49,14 @@ use storage::arena::Sp;
 use storage::db::InMemoryDB;
 use transient_crypto::commitment::PedersenRandomness;
 use transient_crypto::curve::Fr;
-use transient_crypto::hash::transient_hash;
 use transient_crypto::proofs::{DeferredAccumulator, Proof, VerifierKey, Zkir};
 use transient_crypto::repr::FieldRepr;
 use zswap::error::{MalformedOffer, OfferCreationFailed};
-use zswap::guards::{
-    VrfKey, preimage_guard_inputs, preimage_guard_ir, vrf_guard_inputs, vrf_guard_ir,
+#[path = "../../zswap/examples/guards/mod.rs"]
+mod guards;
+use guards::{
+    OTHER_PREIMAGE_VALUE, PREIMAGE_VALUE, VrfKey, VrfProvingRequest, other_preimage_guard_ir,
+    preimage_guard_inputs, preimage_guard_ir, vrf_guard_ir, vrf_proving_request,
 };
 use zswap::spend_ir::{guard_payload, prove_guard, prove_spend_unchecked};
 use zswap::{GUARD_RESERVED_LEN, GuardProof, GuardedSpend, Input, Offer, Output, guard_args};
@@ -274,8 +276,8 @@ async fn spend_to_self(
 #[tokio::test]
 async fn preimage_guard_spend() {
     let mut rng = StdRng::seed_from_u64(0x6a7e);
-    let x: Fr = rng.r#gen();
-    let guard = Guard::setup(preimage_guard_ir(transient_hash(&[x]))).await;
+    let x = Fr::from(PREIMAGE_VALUE);
+    let guard = Guard::setup(preimage_guard_ir()).await;
 
     // The preimages of both token types, as the spender learns them privately.
     let contract_address = ContractAddress(HashOutput(rng.r#gen()));
@@ -330,8 +332,8 @@ async fn preimage_guard_spend() {
     );
 
     // A proof of another preimage guard does not bind to the descriptor.
-    let y: Fr = rng.r#gen();
-    let other = Guard::setup(preimage_guard_ir(transient_hash(&[y]))).await;
+    let y = Fr::from(OTHER_PREIMAGE_VALUE);
+    let other = Guard::setup(other_preimage_guard_ir()).await;
     let spend = Spend::Preimage {
         guard: &other,
         x: y,
@@ -372,6 +374,19 @@ fn reserved_with(digest: &[Fr; 2]) -> Vec<Fr> {
     reserved
 }
 
+/// The delegated proof-generation process. Its interface deliberately takes
+/// only a key-free request: it has no coin-owner key, authorisation object,
+/// coin, or Merkle path.
+async fn delegated_vrf_prover(
+    guard: &Guard,
+    rng: &mut StdRng,
+    request: &VrfProvingRequest,
+) -> Option<GuardProof> {
+    guard
+        .prove(rng, request.arguments(), request.witnesses())
+        .await
+}
+
 /// A spend of `coin`, owned by `key`'s VRF owner, paying its value back to
 /// the owner: the transaction, and everything the prover receives.
 ///
@@ -389,12 +404,13 @@ async fn vrf_spend(
     misbound: bool,
 ) -> Result<(PreTx, Vec<Fr>), Outcome> {
     let info = CoinInfo::from(coin);
+    let owner = key.owner();
     let new_coin = CoinInfo {
         nonce: rng.r#gen(),
         value: coin.value,
         type_: coin.type_,
     };
-    let output = Output::new(rng, &new_coin, Some(0), &key.owner(), None)
+    let output = Output::new(rng, &new_coin, Some(0), &owner, None)
         .expect("output creation must succeed");
 
     // The owner, locally: one authorisation for this payment.
@@ -413,13 +429,16 @@ async fn vrf_spend(
     let path = tree
         .path_for_leaf(
             coin.mt_index,
-            ((), info.commitment(&Recipient::User(key.owner())).0),
+            ((), info.commitment(&Recipient::User(owner)).0),
         )
         .expect("the coin is in the ledger's tree");
     let args = guard_args(&info, root, auth.nullifier, None, &reserved);
-    let witnesses = vrf_guard_inputs(coin, &path, &auth);
-    let proof = guard
-        .prove(&mut rng.split(), &args, &witnesses)
+    // Witness-generation process: combines public ledger data with the
+    // owner's transferable authorisation, but has no owner key.
+    let request = vrf_proving_request(&args, coin, &path, &auth);
+
+    // Proof-generation process: receives only the finished request.
+    let proof = delegated_vrf_prover(guard, &mut rng.split(), &request)
         .await
         .ok_or(Outcome::GuardNotProven)?;
     let input = Input::new_guarded(
@@ -436,8 +455,8 @@ async fn vrf_spend(
         },
     )
     .map_err(Outcome::NotConstructed)?;
-    let mut received = args;
-    received.extend(witnesses);
+    let mut received = request.arguments().to_vec();
+    received.extend_from_slice(request.witnesses());
     received.extend(input.proof.inputs.iter().copied());
     Ok((offer_tx(input, output), received))
 }
@@ -552,8 +571,8 @@ fn assert_refused(state: &mut TestState<InMemoryDB>, tx: &ProvenTx, reason: &str
 #[tokio::test]
 async fn ledger_refuses_forged_guarded_spends() {
     let mut rng = StdRng::seed_from_u64(0x6a80);
-    let x: Fr = rng.r#gen();
-    let guard = Guard::setup(preimage_guard_ir(transient_hash(&[x]))).await;
+    let x = Fr::from(PREIMAGE_VALUE);
+    let guard = Guard::setup(preimage_guard_ir()).await;
     let guarded = ShieldedTokenTypePreimage {
         domain_sep: HashOutput(rng.r#gen()),
         contract_address: ContractAddress(HashOutput(rng.r#gen())),

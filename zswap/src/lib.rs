@@ -39,7 +39,6 @@ pub(crate) mod compact_slots;
 mod construct;
 pub use construct::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN, guard_args, guarded_nullifier};
 pub mod error;
-pub mod guards;
 pub mod keys;
 pub mod ledger;
 pub mod local;

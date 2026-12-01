@@ -25,7 +25,6 @@ use coin_structure::coin::{Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo}
 use coin_structure::contract::ContractAddress;
 use coin_structure::custom_spend::{ShieldedTokenTypePreimage, SpendRuleDescriptor};
 use coin_structure::transfer::{Recipient, SenderEvidence};
-use midnight_zswap::guards::{preimage_guard_inputs, preimage_guard_ir};
 use midnight_zswap::prove::ZswapResolver;
 use midnight_zswap::spend_ir::{guard_payload, prove_guard, prove_spend, prove_spend_unchecked};
 use midnight_zswap::{
@@ -36,9 +35,15 @@ use rand::{Rng, SeedableRng};
 use std::sync::Arc;
 use storage::db::InMemoryDB;
 use transient_crypto::curve::Fr;
-use transient_crypto::hash::transient_hash;
 use transient_crypto::merkle_tree::MerkleTree;
 use transient_crypto::proofs::{DeferredAccumulator, Proof, ProofPreimage, Zkir};
+
+#[path = "../examples/guards/mod.rs"]
+mod guards;
+use guards::{
+    OTHER_PREIMAGE_VALUE, PREIMAGE_VALUE, other_preimage_guard_ir, preimage_guard_inputs,
+    preimage_guard_ir,
+};
 
 fn params() -> ZswapResolver {
     ZswapResolver(
@@ -86,8 +91,8 @@ async fn guarded_spends_verify_exactly_with_their_guard() {
     let mut rng = StdRng::seed_from_u64(0x9a);
     let params = params();
     let contract = ContractAddress(HashOutput(rng.r#gen()));
-    let x: Fr = rng.r#gen();
-    let guard = preimage_guard_ir(transient_hash(&[x]));
+    let x = Fr::from(PREIMAGE_VALUE);
+    let guard = preimage_guard_ir();
     let guard_vk = guard.keygen_vk(&params).await.expect("guard keygen");
     let gated = ShieldedTokenTypePreimage {
         contract_address: ContractAddress(HashOutput(rng.r#gen())),
@@ -178,8 +183,8 @@ async fn guarded_spends_verify_exactly_with_their_guard() {
     assert!(format!("{err:?}").contains("pairing"), "{err:?}");
 
     // A proof of another guard does not bind to the descriptor.
-    let y = x + Fr::from(1u64);
-    let other = preimage_guard_ir(transient_hash(&[y]));
+    let y = Fr::from(OTHER_PREIMAGE_VALUE);
+    let other = other_preimage_guard_ir();
     let (wrong_guard, _) = prove_guard(
         rng.clone(),
         &params,

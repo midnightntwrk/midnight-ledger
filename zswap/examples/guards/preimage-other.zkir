@@ -1,0 +1,1524 @@
+{
+  "do_communications_commitment": false,
+  "inner": {
+    "k": 14
+  },
+  "inputs": [
+    {
+      "name": "%color_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%color_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%value",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%root",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%gn_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%gn_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sk_is_left",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%contract_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%contract_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_0",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_1",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_2",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_3",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_4",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_5",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_6",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_7",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_8",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_9",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_10",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_11",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_12",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_13",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_14",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_15",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sk_left_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sk_left_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%leaf_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%leaf_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_0",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_0",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_1",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_1",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_2",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_2",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_3",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_3",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_4",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_4",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_5",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_5",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_6",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_6",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_7",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_7",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_8",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_8",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_9",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_9",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_10",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_10",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_11",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_11",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_12",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_12",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_13",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_13",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_14",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_14",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_15",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_15",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_16",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_16",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_17",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_17",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_18",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_18",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_19",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_19",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_20",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_20",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_21",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_21",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_22",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_22",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_23",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_23",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_24",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_24",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_25",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_25",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_26",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_26",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_27",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_27",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_28",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_28",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_29",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_29",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_30",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_30",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sibling_31",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%goes_left_31",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%nonce_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%nonce_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%x",
+      "type": "Scalar<BLS12-381>"
+    }
+  ],
+  "instructions": [
+    {
+      "guard": "0x01",
+      "inputs": [
+        "%color_hi",
+        "%color_lo",
+        "%value",
+        "%root",
+        "%gn_hi",
+        "%gn_lo",
+        "%sk_is_left",
+        "%contract_hi",
+        "%contract_lo",
+        "%reserved_0",
+        "%reserved_1",
+        "%reserved_2",
+        "%reserved_3",
+        "%reserved_4",
+        "%reserved_5",
+        "%reserved_6",
+        "%reserved_7",
+        "%reserved_8",
+        "%reserved_9",
+        "%reserved_10",
+        "%reserved_11",
+        "%reserved_12",
+        "%reserved_13",
+        "%reserved_14",
+        "%reserved_15"
+      ],
+      "op": "impact"
+    },
+    {
+      "bits": 8,
+      "op": "constrain_bits",
+      "val": "%sk_left_hi"
+    },
+    {
+      "bits": 248,
+      "op": "constrain_bits",
+      "val": "%sk_left_lo"
+    },
+    {
+      "bits": 8,
+      "op": "constrain_bits",
+      "val": "%leaf_hi"
+    },
+    {
+      "bits": 248,
+      "op": "constrain_bits",
+      "val": "%leaf_lo"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_0"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_1"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_2"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_3"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_4"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_5"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_6"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_7"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_8"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_9"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_10"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_11"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_12"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_13"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_14"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_15"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_16"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_17"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_18"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_19"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_20"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_21"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_22"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_23"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_24"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_25"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_26"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_27"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_28"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_29"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_30"
+    },
+    {
+      "op": "constrain_to_boolean",
+      "val": "%goes_left_31"
+    },
+    {
+      "bits": 8,
+      "op": "constrain_bits",
+      "val": "%nonce_hi"
+    },
+    {
+      "bits": 248,
+      "op": "constrain_bits",
+      "val": "%nonce_lo"
+    },
+    {
+      "a": "%leaf_lo",
+      "b": "%sibling_0",
+      "bit": "%goes_left_0",
+      "op": "cond_select",
+      "output": "%mt_l_0"
+    },
+    {
+      "a": "%sibling_0",
+      "b": "%leaf_lo",
+      "bit": "%goes_left_0",
+      "op": "cond_select",
+      "output": "%mt_r_0"
+    },
+    {
+      "inputs": [
+        "%mt_l_0",
+        "%mt_r_0"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_0"
+    },
+    {
+      "a": "%mt_0",
+      "b": "%sibling_1",
+      "bit": "%goes_left_1",
+      "op": "cond_select",
+      "output": "%mt_l_1"
+    },
+    {
+      "a": "%sibling_1",
+      "b": "%mt_0",
+      "bit": "%goes_left_1",
+      "op": "cond_select",
+      "output": "%mt_r_1"
+    },
+    {
+      "inputs": [
+        "%mt_l_1",
+        "%mt_r_1"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_1"
+    },
+    {
+      "a": "%mt_1",
+      "b": "%sibling_2",
+      "bit": "%goes_left_2",
+      "op": "cond_select",
+      "output": "%mt_l_2"
+    },
+    {
+      "a": "%sibling_2",
+      "b": "%mt_1",
+      "bit": "%goes_left_2",
+      "op": "cond_select",
+      "output": "%mt_r_2"
+    },
+    {
+      "inputs": [
+        "%mt_l_2",
+        "%mt_r_2"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_2"
+    },
+    {
+      "a": "%mt_2",
+      "b": "%sibling_3",
+      "bit": "%goes_left_3",
+      "op": "cond_select",
+      "output": "%mt_l_3"
+    },
+    {
+      "a": "%sibling_3",
+      "b": "%mt_2",
+      "bit": "%goes_left_3",
+      "op": "cond_select",
+      "output": "%mt_r_3"
+    },
+    {
+      "inputs": [
+        "%mt_l_3",
+        "%mt_r_3"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_3"
+    },
+    {
+      "a": "%mt_3",
+      "b": "%sibling_4",
+      "bit": "%goes_left_4",
+      "op": "cond_select",
+      "output": "%mt_l_4"
+    },
+    {
+      "a": "%sibling_4",
+      "b": "%mt_3",
+      "bit": "%goes_left_4",
+      "op": "cond_select",
+      "output": "%mt_r_4"
+    },
+    {
+      "inputs": [
+        "%mt_l_4",
+        "%mt_r_4"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_4"
+    },
+    {
+      "a": "%mt_4",
+      "b": "%sibling_5",
+      "bit": "%goes_left_5",
+      "op": "cond_select",
+      "output": "%mt_l_5"
+    },
+    {
+      "a": "%sibling_5",
+      "b": "%mt_4",
+      "bit": "%goes_left_5",
+      "op": "cond_select",
+      "output": "%mt_r_5"
+    },
+    {
+      "inputs": [
+        "%mt_l_5",
+        "%mt_r_5"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_5"
+    },
+    {
+      "a": "%mt_5",
+      "b": "%sibling_6",
+      "bit": "%goes_left_6",
+      "op": "cond_select",
+      "output": "%mt_l_6"
+    },
+    {
+      "a": "%sibling_6",
+      "b": "%mt_5",
+      "bit": "%goes_left_6",
+      "op": "cond_select",
+      "output": "%mt_r_6"
+    },
+    {
+      "inputs": [
+        "%mt_l_6",
+        "%mt_r_6"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_6"
+    },
+    {
+      "a": "%mt_6",
+      "b": "%sibling_7",
+      "bit": "%goes_left_7",
+      "op": "cond_select",
+      "output": "%mt_l_7"
+    },
+    {
+      "a": "%sibling_7",
+      "b": "%mt_6",
+      "bit": "%goes_left_7",
+      "op": "cond_select",
+      "output": "%mt_r_7"
+    },
+    {
+      "inputs": [
+        "%mt_l_7",
+        "%mt_r_7"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_7"
+    },
+    {
+      "a": "%mt_7",
+      "b": "%sibling_8",
+      "bit": "%goes_left_8",
+      "op": "cond_select",
+      "output": "%mt_l_8"
+    },
+    {
+      "a": "%sibling_8",
+      "b": "%mt_7",
+      "bit": "%goes_left_8",
+      "op": "cond_select",
+      "output": "%mt_r_8"
+    },
+    {
+      "inputs": [
+        "%mt_l_8",
+        "%mt_r_8"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_8"
+    },
+    {
+      "a": "%mt_8",
+      "b": "%sibling_9",
+      "bit": "%goes_left_9",
+      "op": "cond_select",
+      "output": "%mt_l_9"
+    },
+    {
+      "a": "%sibling_9",
+      "b": "%mt_8",
+      "bit": "%goes_left_9",
+      "op": "cond_select",
+      "output": "%mt_r_9"
+    },
+    {
+      "inputs": [
+        "%mt_l_9",
+        "%mt_r_9"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_9"
+    },
+    {
+      "a": "%mt_9",
+      "b": "%sibling_10",
+      "bit": "%goes_left_10",
+      "op": "cond_select",
+      "output": "%mt_l_10"
+    },
+    {
+      "a": "%sibling_10",
+      "b": "%mt_9",
+      "bit": "%goes_left_10",
+      "op": "cond_select",
+      "output": "%mt_r_10"
+    },
+    {
+      "inputs": [
+        "%mt_l_10",
+        "%mt_r_10"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_10"
+    },
+    {
+      "a": "%mt_10",
+      "b": "%sibling_11",
+      "bit": "%goes_left_11",
+      "op": "cond_select",
+      "output": "%mt_l_11"
+    },
+    {
+      "a": "%sibling_11",
+      "b": "%mt_10",
+      "bit": "%goes_left_11",
+      "op": "cond_select",
+      "output": "%mt_r_11"
+    },
+    {
+      "inputs": [
+        "%mt_l_11",
+        "%mt_r_11"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_11"
+    },
+    {
+      "a": "%mt_11",
+      "b": "%sibling_12",
+      "bit": "%goes_left_12",
+      "op": "cond_select",
+      "output": "%mt_l_12"
+    },
+    {
+      "a": "%sibling_12",
+      "b": "%mt_11",
+      "bit": "%goes_left_12",
+      "op": "cond_select",
+      "output": "%mt_r_12"
+    },
+    {
+      "inputs": [
+        "%mt_l_12",
+        "%mt_r_12"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_12"
+    },
+    {
+      "a": "%mt_12",
+      "b": "%sibling_13",
+      "bit": "%goes_left_13",
+      "op": "cond_select",
+      "output": "%mt_l_13"
+    },
+    {
+      "a": "%sibling_13",
+      "b": "%mt_12",
+      "bit": "%goes_left_13",
+      "op": "cond_select",
+      "output": "%mt_r_13"
+    },
+    {
+      "inputs": [
+        "%mt_l_13",
+        "%mt_r_13"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_13"
+    },
+    {
+      "a": "%mt_13",
+      "b": "%sibling_14",
+      "bit": "%goes_left_14",
+      "op": "cond_select",
+      "output": "%mt_l_14"
+    },
+    {
+      "a": "%sibling_14",
+      "b": "%mt_13",
+      "bit": "%goes_left_14",
+      "op": "cond_select",
+      "output": "%mt_r_14"
+    },
+    {
+      "inputs": [
+        "%mt_l_14",
+        "%mt_r_14"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_14"
+    },
+    {
+      "a": "%mt_14",
+      "b": "%sibling_15",
+      "bit": "%goes_left_15",
+      "op": "cond_select",
+      "output": "%mt_l_15"
+    },
+    {
+      "a": "%sibling_15",
+      "b": "%mt_14",
+      "bit": "%goes_left_15",
+      "op": "cond_select",
+      "output": "%mt_r_15"
+    },
+    {
+      "inputs": [
+        "%mt_l_15",
+        "%mt_r_15"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_15"
+    },
+    {
+      "a": "%mt_15",
+      "b": "%sibling_16",
+      "bit": "%goes_left_16",
+      "op": "cond_select",
+      "output": "%mt_l_16"
+    },
+    {
+      "a": "%sibling_16",
+      "b": "%mt_15",
+      "bit": "%goes_left_16",
+      "op": "cond_select",
+      "output": "%mt_r_16"
+    },
+    {
+      "inputs": [
+        "%mt_l_16",
+        "%mt_r_16"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_16"
+    },
+    {
+      "a": "%mt_16",
+      "b": "%sibling_17",
+      "bit": "%goes_left_17",
+      "op": "cond_select",
+      "output": "%mt_l_17"
+    },
+    {
+      "a": "%sibling_17",
+      "b": "%mt_16",
+      "bit": "%goes_left_17",
+      "op": "cond_select",
+      "output": "%mt_r_17"
+    },
+    {
+      "inputs": [
+        "%mt_l_17",
+        "%mt_r_17"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_17"
+    },
+    {
+      "a": "%mt_17",
+      "b": "%sibling_18",
+      "bit": "%goes_left_18",
+      "op": "cond_select",
+      "output": "%mt_l_18"
+    },
+    {
+      "a": "%sibling_18",
+      "b": "%mt_17",
+      "bit": "%goes_left_18",
+      "op": "cond_select",
+      "output": "%mt_r_18"
+    },
+    {
+      "inputs": [
+        "%mt_l_18",
+        "%mt_r_18"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_18"
+    },
+    {
+      "a": "%mt_18",
+      "b": "%sibling_19",
+      "bit": "%goes_left_19",
+      "op": "cond_select",
+      "output": "%mt_l_19"
+    },
+    {
+      "a": "%sibling_19",
+      "b": "%mt_18",
+      "bit": "%goes_left_19",
+      "op": "cond_select",
+      "output": "%mt_r_19"
+    },
+    {
+      "inputs": [
+        "%mt_l_19",
+        "%mt_r_19"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_19"
+    },
+    {
+      "a": "%mt_19",
+      "b": "%sibling_20",
+      "bit": "%goes_left_20",
+      "op": "cond_select",
+      "output": "%mt_l_20"
+    },
+    {
+      "a": "%sibling_20",
+      "b": "%mt_19",
+      "bit": "%goes_left_20",
+      "op": "cond_select",
+      "output": "%mt_r_20"
+    },
+    {
+      "inputs": [
+        "%mt_l_20",
+        "%mt_r_20"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_20"
+    },
+    {
+      "a": "%mt_20",
+      "b": "%sibling_21",
+      "bit": "%goes_left_21",
+      "op": "cond_select",
+      "output": "%mt_l_21"
+    },
+    {
+      "a": "%sibling_21",
+      "b": "%mt_20",
+      "bit": "%goes_left_21",
+      "op": "cond_select",
+      "output": "%mt_r_21"
+    },
+    {
+      "inputs": [
+        "%mt_l_21",
+        "%mt_r_21"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_21"
+    },
+    {
+      "a": "%mt_21",
+      "b": "%sibling_22",
+      "bit": "%goes_left_22",
+      "op": "cond_select",
+      "output": "%mt_l_22"
+    },
+    {
+      "a": "%sibling_22",
+      "b": "%mt_21",
+      "bit": "%goes_left_22",
+      "op": "cond_select",
+      "output": "%mt_r_22"
+    },
+    {
+      "inputs": [
+        "%mt_l_22",
+        "%mt_r_22"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_22"
+    },
+    {
+      "a": "%mt_22",
+      "b": "%sibling_23",
+      "bit": "%goes_left_23",
+      "op": "cond_select",
+      "output": "%mt_l_23"
+    },
+    {
+      "a": "%sibling_23",
+      "b": "%mt_22",
+      "bit": "%goes_left_23",
+      "op": "cond_select",
+      "output": "%mt_r_23"
+    },
+    {
+      "inputs": [
+        "%mt_l_23",
+        "%mt_r_23"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_23"
+    },
+    {
+      "a": "%mt_23",
+      "b": "%sibling_24",
+      "bit": "%goes_left_24",
+      "op": "cond_select",
+      "output": "%mt_l_24"
+    },
+    {
+      "a": "%sibling_24",
+      "b": "%mt_23",
+      "bit": "%goes_left_24",
+      "op": "cond_select",
+      "output": "%mt_r_24"
+    },
+    {
+      "inputs": [
+        "%mt_l_24",
+        "%mt_r_24"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_24"
+    },
+    {
+      "a": "%mt_24",
+      "b": "%sibling_25",
+      "bit": "%goes_left_25",
+      "op": "cond_select",
+      "output": "%mt_l_25"
+    },
+    {
+      "a": "%sibling_25",
+      "b": "%mt_24",
+      "bit": "%goes_left_25",
+      "op": "cond_select",
+      "output": "%mt_r_25"
+    },
+    {
+      "inputs": [
+        "%mt_l_25",
+        "%mt_r_25"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_25"
+    },
+    {
+      "a": "%mt_25",
+      "b": "%sibling_26",
+      "bit": "%goes_left_26",
+      "op": "cond_select",
+      "output": "%mt_l_26"
+    },
+    {
+      "a": "%sibling_26",
+      "b": "%mt_25",
+      "bit": "%goes_left_26",
+      "op": "cond_select",
+      "output": "%mt_r_26"
+    },
+    {
+      "inputs": [
+        "%mt_l_26",
+        "%mt_r_26"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_26"
+    },
+    {
+      "a": "%mt_26",
+      "b": "%sibling_27",
+      "bit": "%goes_left_27",
+      "op": "cond_select",
+      "output": "%mt_l_27"
+    },
+    {
+      "a": "%sibling_27",
+      "b": "%mt_26",
+      "bit": "%goes_left_27",
+      "op": "cond_select",
+      "output": "%mt_r_27"
+    },
+    {
+      "inputs": [
+        "%mt_l_27",
+        "%mt_r_27"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_27"
+    },
+    {
+      "a": "%mt_27",
+      "b": "%sibling_28",
+      "bit": "%goes_left_28",
+      "op": "cond_select",
+      "output": "%mt_l_28"
+    },
+    {
+      "a": "%sibling_28",
+      "b": "%mt_27",
+      "bit": "%goes_left_28",
+      "op": "cond_select",
+      "output": "%mt_r_28"
+    },
+    {
+      "inputs": [
+        "%mt_l_28",
+        "%mt_r_28"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_28"
+    },
+    {
+      "a": "%mt_28",
+      "b": "%sibling_29",
+      "bit": "%goes_left_29",
+      "op": "cond_select",
+      "output": "%mt_l_29"
+    },
+    {
+      "a": "%sibling_29",
+      "b": "%mt_28",
+      "bit": "%goes_left_29",
+      "op": "cond_select",
+      "output": "%mt_r_29"
+    },
+    {
+      "inputs": [
+        "%mt_l_29",
+        "%mt_r_29"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_29"
+    },
+    {
+      "a": "%mt_29",
+      "b": "%sibling_30",
+      "bit": "%goes_left_30",
+      "op": "cond_select",
+      "output": "%mt_l_30"
+    },
+    {
+      "a": "%sibling_30",
+      "b": "%mt_29",
+      "bit": "%goes_left_30",
+      "op": "cond_select",
+      "output": "%mt_r_30"
+    },
+    {
+      "inputs": [
+        "%mt_l_30",
+        "%mt_r_30"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_30"
+    },
+    {
+      "a": "%mt_30",
+      "b": "%sibling_31",
+      "bit": "%goes_left_31",
+      "op": "cond_select",
+      "output": "%mt_l_31"
+    },
+    {
+      "a": "%sibling_31",
+      "b": "%mt_30",
+      "bit": "%goes_left_31",
+      "op": "cond_select",
+      "output": "%mt_r_31"
+    },
+    {
+      "inputs": [
+        "%mt_l_31",
+        "%mt_r_31"
+      ],
+      "op": "transient_hash",
+      "output": "%mt_31"
+    },
+    {
+      "alignment": [
+        {
+          "tag": "atom",
+          "value": {
+            "length": 21,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 32,
+            "tag": "bytes"
+          }
+        }
+      ],
+      "inputs": [
+        "0x6d69646e696768743a7a737761702d706b5b76315d",
+        "%sk_left_hi",
+        "%sk_left_lo"
+      ],
+      "op": "persistent_hash",
+      "output": "%pk"
+    },
+    {
+      "bytes": "%pk",
+      "op": "bytes_into_natives",
+      "outputs": [
+        "%pk_lo",
+        "%pk_hi"
+      ]
+    },
+    {
+      "a": "%pk_hi",
+      "b": "%contract_hi",
+      "bit": "%sk_is_left",
+      "op": "cond_select",
+      "output": "%owner_hi"
+    },
+    {
+      "a": "%pk_lo",
+      "b": "%contract_lo",
+      "bit": "%sk_is_left",
+      "op": "cond_select",
+      "output": "%owner_lo"
+    },
+    {
+      "alignment": [
+        {
+          "tag": "atom",
+          "value": {
+            "length": 21,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 32,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 32,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 16,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 1,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 32,
+            "tag": "bytes"
+          }
+        }
+      ],
+      "inputs": [
+        "0x6d69646e696768743a7a737761702d63635b76315d",
+        "%nonce_hi",
+        "%nonce_lo",
+        "%color_hi",
+        "%color_lo",
+        "%value",
+        "%sk_is_left",
+        "%owner_hi",
+        "%owner_lo"
+      ],
+      "op": "persistent_hash",
+      "output": "%commitment"
+    },
+    {
+      "bytes": "%commitment",
+      "op": "bytes_into_natives",
+      "outputs": [
+        "%commitment_lo",
+        "%commitment_hi"
+      ]
+    },
+    {
+      "a": "%commitment_hi",
+      "b": "%leaf_hi",
+      "op": "constrain_eq"
+    },
+    {
+      "a": "%commitment_lo",
+      "b": "%leaf_lo",
+      "op": "constrain_eq"
+    },
+    {
+      "a": "%sk_left_hi",
+      "b": "%contract_hi",
+      "bit": "%sk_is_left",
+      "op": "cond_select",
+      "output": "%secret_hi"
+    },
+    {
+      "a": "%sk_left_lo",
+      "b": "%contract_lo",
+      "bit": "%sk_is_left",
+      "op": "cond_select",
+      "output": "%secret_lo"
+    },
+    {
+      "alignment": [
+        {
+          "tag": "atom",
+          "value": {
+            "length": 21,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 32,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 32,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 16,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 1,
+            "tag": "bytes"
+          }
+        },
+        {
+          "tag": "atom",
+          "value": {
+            "length": 32,
+            "tag": "bytes"
+          }
+        }
+      ],
+      "inputs": [
+        "0x6d69646e696768743a7a737761702d636e5b76315d",
+        "%nonce_hi",
+        "%nonce_lo",
+        "%color_hi",
+        "%color_lo",
+        "%value",
+        "%sk_is_left",
+        "%secret_hi",
+        "%secret_lo"
+      ],
+      "op": "persistent_hash",
+      "output": "%nullifier"
+    },
+    {
+      "bytes": "%nullifier",
+      "op": "bytes_into_natives",
+      "outputs": [
+        "%nullifier_lo",
+        "%nullifier_hi"
+      ]
+    },
+    {
+      "a": "%mt_31",
+      "b": "%root",
+      "op": "constrain_eq"
+    },
+    {
+      "a": "%nullifier_hi",
+      "b": "%gn_hi",
+      "op": "constrain_eq"
+    },
+    {
+      "a": "%nullifier_lo",
+      "b": "%gn_lo",
+      "op": "constrain_eq"
+    },
+    {
+      "inputs": [
+        "%x"
+      ],
+      "op": "transient_hash",
+      "output": "%x_hash"
+    },
+    {
+      "a": "%x_hash",
+      "b": "0x5f28eae48da5f7d28b312b4d9ef35f6d97df0694489acbb1e71e17be794a095e",
+      "op": "constrain_eq"
+    }
+  ],
+  "outputs": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

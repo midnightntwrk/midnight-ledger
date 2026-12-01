@@ -192,9 +192,9 @@ mod tests {
     use coin_structure::custom_spend::{ShieldedTokenTypePreimage, SpendRuleDescriptor};
     use coin_structure::transfer::{Recipient, SenderEvidence};
     use rand::{SeedableRng, rngs::StdRng};
+    use serde_json::json;
     use storage::db::InMemoryDB;
     use transient_crypto::curve::Fr;
-    use transient_crypto::hash::transient_hash;
     use transient_crypto::merkle_tree::MerkleTree;
     use transient_crypto::proofs::Zkir;
 
@@ -216,6 +216,26 @@ mod tests {
             .map(|acc| acc.as_public_input().len())
             .sum::<usize>();
         (proof, inp.spend_statement(0).len() + accumulators)
+    }
+
+    /// A deliberately policy-free guard used only to exercise the guarded
+    /// shell's proof shape. The example guards test real spend policies.
+    fn proof_size_guard() -> zkir_v4::IrSource {
+        let names = crate::spend_ir::guard_arg_names();
+        let inputs = names
+            .iter()
+            .map(|name| json!({"name": name, "type": "Scalar<BLS12-381>"}))
+            .collect::<Vec<_>>();
+        let ir = json!({
+            "version": {"major": 4, "minor": 0},
+            "inputs": inputs,
+            "outputs": [],
+            "do_communications_commitment": false,
+            "instructions": [{"op": "impact", "guard": "0x01", "inputs": names}],
+            "inner": {"k": crate::spend_ir::GUARD_K},
+        });
+        zkir_v4::IrSource::load(serde_json::to_vec(&ir).unwrap().as_slice())
+            .expect("the proof-size test guard parses")
     }
 
     #[test]
@@ -258,83 +278,36 @@ mod tests {
             resolver: &resolver,
         };
 
-        for guarded in [false, true] {
-            // A guarded type needs a guard: the hash-preimage guard, keyed
-            // first, as its key determines the type.
-            let x = Fr::from(7u64);
-            let guard = crate::guards::preimage_guard_ir(transient_hash(&[x]));
-            let descriptor = if guarded {
-                let vk = guard.keygen_vk(&resolver).await.unwrap();
-                Some(SpendRuleDescriptor::guard(
-                    crate::spend_ir::guard_payload(&vk).unwrap(),
-                ))
-            } else {
-                None
-            };
-            let preimage = ShieldedTokenTypePreimage {
-                contract_address: Default::default(),
-                domain_sep: Default::default(),
-                descriptor,
-            };
-            let qcoin = QualifiedCoinInfo {
-                value: Default::default(),
-                type_: preimage.token_type(),
-                nonce: rng.r#gen(),
-                mt_index: 0,
-            };
-            let coin = CoinInfo::from(&qcoin);
-            let recipient = Recipient::Contract(Default::default());
-            let tree = MerkleTree::<(), InMemoryDB>::blank(32)
-                .try_update_hash(0, coin.commitment(&recipient).0, ())
-                .expect("updating hash on non-collapsed tree should always succeed")
-                .rehash();
-            let guard_proof = if guarded {
-                let sender = SenderEvidence::Contract(Default::default());
-                let nullifier = coin.nullifier(&sender);
-                let reserved = vec![Fr::from(0u64); crate::GUARD_RESERVED_LEN];
-                let root = tree.root().unwrap();
-                let args =
-                    crate::guard_args(&coin, root, nullifier, Some(Default::default()), &reserved);
-                let path = tree
-                    .path_for_leaf(0, ((), coin.commitment(&recipient).0))
-                    .unwrap();
-                let witnesses = crate::guards::preimage_guard_inputs(&qcoin, &sender, &path, x);
-                let (proof, _) =
-                    crate::spend_ir::prove_guard(rng.split(), &resolver, &guard, &args, &witnesses)
-                        .await
-                        .unwrap();
-                Some(GuardedSpend {
-                    proof,
-                    nullifier,
-                    reserved,
-                })
-            } else {
-                None
-            };
-            let inp = Input::new_contract_owned(
-                &mut rng,
-                &qcoin,
-                None,
-                Default::default(),
-                &tree,
-                &preimage,
-                guard_proof,
-            )
-            .unwrap();
-            let (proof, pis) = prove_input(&mut rng, &resolver, &inp).await;
-            println!(
-                "guarded={guarded}: proof size {}, public inputs {}",
-                proof.serialized_size(),
-                pis
-            );
-            let (size, count) = if guarded {
-                (GUARDED_INPUT_PROOF_SIZE, GUARDED_INPUT_PIS)
-            } else {
-                (PLAIN_INPUT_PROOF_SIZE, PLAIN_INPUT_PIS)
-            };
-            assert_eq!(proof.serialized_size(), size);
-            assert_eq!(pis, count);
-        }
+        let preimage = ShieldedTokenTypePreimage {
+            contract_address: Default::default(),
+            domain_sep: Default::default(),
+            descriptor: None,
+        };
+        let qcoin = QualifiedCoinInfo {
+            value: Default::default(),
+            type_: preimage.token_type(),
+            nonce: rng.r#gen(),
+            mt_index: 0,
+        };
+        let coin = CoinInfo::from(&qcoin);
+        let recipient = Recipient::Contract(Default::default());
+        let tree = MerkleTree::<(), InMemoryDB>::blank(32)
+            .try_update_hash(0, coin.commitment(&recipient).0, ())
+            .expect("updating hash on non-collapsed tree should always succeed")
+            .rehash();
+        let inp = Input::new_contract_owned(
+            &mut rng,
+            &qcoin,
+            None,
+            Default::default(),
+            &tree,
+            &preimage,
+            None,
+        )
+        .unwrap();
+        let (proof, pis) = prove_input(&mut rng, &resolver, &inp).await;
+        assert_eq!(proof.serialized_size(), PLAIN_INPUT_PROOF_SIZE);
+        assert_eq!(pis, PLAIN_INPUT_PIS);
 
         let coin = CoinInfo {
             nonce: rng.r#gen(),
@@ -346,6 +319,75 @@ mod tests {
                 .unwrap();
         let out_proven = out.prove(provider).await.unwrap();
         assert_eq!(out_proven.proof.serialized_size(), OUTPUT_PROOF_SIZE);
+    }
+
+    #[tokio::test]
+    async fn test_guarded_input_proof_size() {
+        use coin_structure::coin::{Info as CoinInfo, QualifiedInfo as QualifiedCoinInfo};
+        use serialize::Serializable;
+
+        let mut rng = StdRng::seed_from_u64(0x43);
+        let resolver = ZswapResolver(
+            MidnightDataProvider::new(
+                data_provider::FetchMode::Synchronous,
+                data_provider::OutputMode::Log,
+                ZSWAP_EXPECTED_FILES.to_owned(),
+            )
+            .unwrap(),
+        );
+
+        let guard = proof_size_guard();
+        let guard_vk = guard.keygen_vk(&resolver).await.unwrap();
+        let preimage = ShieldedTokenTypePreimage {
+            contract_address: Default::default(),
+            domain_sep: Default::default(),
+            descriptor: Some(SpendRuleDescriptor::guard(
+                crate::spend_ir::guard_payload(&guard_vk).unwrap(),
+            )),
+        };
+        let qcoin = QualifiedCoinInfo {
+            value: Default::default(),
+            type_: preimage.token_type(),
+            nonce: rng.r#gen(),
+            mt_index: 0,
+        };
+        let coin = CoinInfo::from(&qcoin);
+        let recipient = Recipient::Contract(Default::default());
+        let tree = MerkleTree::<(), InMemoryDB>::blank(32)
+            .try_update_hash(0, coin.commitment(&recipient).0, ())
+            .expect("updating hash on non-collapsed tree should always succeed")
+            .rehash();
+        let sender = SenderEvidence::Contract(Default::default());
+        let nullifier = coin.nullifier(&sender);
+        let reserved = vec![Fr::from(0u64); crate::GUARD_RESERVED_LEN];
+        let args = crate::guard_args(
+            &coin,
+            tree.root().unwrap(),
+            nullifier,
+            Some(Default::default()),
+            &reserved,
+        );
+        let (proof, _) =
+            crate::spend_ir::prove_guard(rng.split(), &resolver, &guard, &args, &[])
+                .await
+                .unwrap();
+        let inp = Input::new_contract_owned(
+            &mut rng,
+            &qcoin,
+            None,
+            Default::default(),
+            &tree,
+            &preimage,
+            Some(GuardedSpend {
+                proof,
+                nullifier,
+                reserved,
+            }),
+        )
+        .unwrap();
+        let (proof, pis) = prove_input(&mut rng, &resolver, &inp).await;
+        assert_eq!(proof.serialized_size(), GUARDED_INPUT_PROOF_SIZE);
+        assert_eq!(pis, GUARDED_INPUT_PIS);
     }
 
     /// The zswap circuits have no inner proofs, so a proof arriving with

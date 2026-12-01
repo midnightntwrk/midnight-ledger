@@ -31,7 +31,7 @@
 //! A guard is a ZKIR inner circuit of size `2^GUARD_K`. Its public inputs are
 //! its binding input, which is zero, then the [`GUARD_ARGS_LEN`] arguments
 //! [`guard_args`](crate::guard_args) computes. A descriptor's payload is the
-//! guard's `vk_id`, little-endian. [`crate::guards`] holds two example
+//! guard's `vk_id`, little-endian. `examples/guards` holds two proof-of-concept
 //! guards.
 
 use crate::construct::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN};
@@ -184,30 +184,9 @@ impl Section {
         }));
     }
 
+    #[cfg(test)]
     pub(crate) fn impact(&mut self, inputs: Vec<String>) {
         self.op(json!({"op": "impact", "guard": "0x01", "inputs": inputs}));
-    }
-
-    /// The circuit with these inputs and instructions: an inner circuit of
-    /// size `2^k` if `inner_k` is given.
-    pub(crate) fn into_ir(self, inner_k: Option<u8>) -> IrSource {
-        let inputs: Vec<Value> = self
-            .inputs
-            .iter()
-            .map(|name| json!({"name": name, "type": "Scalar<BLS12-381>"}))
-            .collect();
-        let mut ir = json!({
-            "version": {"major": 4, "minor": 0},
-            "inputs": inputs,
-            "outputs": [],
-            "do_communications_commitment": false,
-            "instructions": self.instructions,
-        });
-        if let Some(k) = inner_k {
-            ir["inner"] = json!({"k": k});
-        }
-        IrSource::load(serde_json::to_vec(&ir).expect("JSON").as_slice())
-            .expect("the circuit parses")
     }
 }
 
@@ -236,53 +215,6 @@ fn proves_ownership(op: &Value) -> bool {
         }
         _ => false,
     }
-}
-
-/// Today's spend's proof of the coin's membership under `%mt_31`, its
-/// commitment as `%leaf_{hi,lo}`, its ownership and its nullifier as
-/// `%nullifier_{hi,lo}`, with the contract's address as
-/// `%contract_{hi,lo}`. Its inputs are `%sk_is_left`, `%sk_left_{hi,lo}`,
-/// the path, `%nonce_{hi,lo}`, `%color_{hi,lo}` and `%value`.
-pub(crate) fn ownership_ops() -> Vec<Value> {
-    let rename = |s: &str| match s {
-        "%sk_right_hi" => "%contract_hi".to_string(),
-        "%sk_right_lo" => "%contract_lo".to_string(),
-        other => other.to_string(),
-    };
-    spend_v4()["instructions"]
-        .as_array()
-        .expect("instructions")
-        .iter()
-        .filter(|op| proves_ownership(op))
-        .map(|op| rename_operands(op, &rename))
-        .collect()
-}
-
-/// Today's spend's proof of the coin's membership only: the path's
-/// constraints and hashes, ending in `%mt_31`.
-pub(crate) fn membership_ops() -> Vec<Value> {
-    ownership_ops()
-        .into_iter()
-        .filter(|op| {
-            let field = |k: &str| op.get(k).and_then(Value::as_str).unwrap_or("");
-            field("val").starts_with("%goes_left_")
-                || matches!(
-                    field("val"),
-                    "%leaf_hi" | "%leaf_lo" | "%nonce_hi" | "%nonce_lo"
-                )
-                || field("output").starts_with("%mt_")
-        })
-        .collect()
-}
-
-/// The path's inputs, as `MerklePath::field_repr` orders them.
-pub(crate) fn path_input_names() -> Vec<String> {
-    let mut names = vec!["%leaf_hi".to_string(), "%leaf_lo".to_string()];
-    for i in 0..crate::ZSWAP_TREE_HEIGHT as usize {
-        names.push(format!("%sibling_{i}"));
-        names.push(format!("%goes_left_{i}"));
-    }
-    names
 }
 
 /// `op` with every string operand renamed by `f`.

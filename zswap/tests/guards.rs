@@ -26,9 +26,11 @@ use coin_structure::coin::{
 };
 use coin_structure::contract::ContractAddress;
 use coin_structure::transfer::{Recipient, SenderEvidence};
-use midnight_zswap::guards::{
-    VrfAuthorization, VrfKey, preimage_guard_inputs, preimage_guard_ir, vrf_guard_inputs,
-    vrf_guard_ir,
+#[path = "../examples/guards/mod.rs"]
+mod guards;
+use guards::{
+    PREIMAGE_VALUE, VrfAuthorization, VrfKey, preimage_guard_inputs, preimage_guard_ir,
+    vrf_guard_ir, vrf_proving_request,
 };
 use midnight_zswap::spend_ir::guard_preimage;
 use midnight_zswap::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN, guard_args, guarded_nullifier};
@@ -37,7 +39,6 @@ use rand::{Rng, SeedableRng};
 use std::borrow::Cow;
 use storage::db::InMemoryDB;
 use transient_crypto::curve::Fr;
-use transient_crypto::hash::transient_hash;
 use transient_crypto::merkle_tree::{MerklePath, MerkleTree, MerkleTreeDigest};
 use transient_crypto::proofs::Zkir;
 use transient_crypto::repr::FieldRepr;
@@ -134,8 +135,8 @@ fn guarded_nullifiers_are_namespaced_by_type() {
 #[test]
 fn preimage_guard_accepts_exactly_its_spend() {
     let mut rng = StdRng::seed_from_u64(0x63);
-    let x: Fr = rng.r#gen();
-    let guard = preimage_guard_ir(transient_hash(&[x]));
+    let x = Fr::from(PREIMAGE_VALUE);
+    let guard = preimage_guard_ir();
     let type_ = rng.r#gen();
 
     let check = |c: &QualifiedCoinInfo,
@@ -212,10 +213,11 @@ fn vrf_check(
     reserved: &[Fr],
 ) -> Result<(), String> {
     let args = guard_args(&CoinInfo::from(c), root, auth.nullifier, None, reserved);
-    let mut inputs = args.clone();
-    inputs.extend(vrf_guard_inputs(c, path, auth));
+    let request = vrf_proving_request(&args, c, path, auth);
+    let mut inputs = request.arguments().to_vec();
+    inputs.extend_from_slice(request.witnesses());
     guard
-        .check(&guard_preimage(&args, inputs, vec![]))
+        .check(&guard_preimage(request.arguments(), inputs, vec![]))
         .map(|_| ())
         .map_err(|e| format!("{e:?}"))
 }
@@ -313,13 +315,19 @@ fn vrf_guard_accepts_exactly_the_owners_authorization() {
         Some(ContractAddress(HashOutput(rng.r#gen()))),
         &with_digest(&d1),
     );
-    let mut inputs = args.clone();
-    inputs.extend(vrf_guard_inputs(&qc, &path, &auth));
-    assert!(guard.check(&guard_preimage(&args, inputs, vec![])).is_err());
+    let request = vrf_proving_request(&args, &qc, &path, &auth);
+    let mut inputs = request.arguments().to_vec();
+    inputs.extend_from_slice(request.witnesses());
+    assert!(
+        guard
+            .check(&guard_preimage(request.arguments(), inputs, vec![]))
+            .is_err()
+    );
 
-    // What the prover receives carries no secret.
+    // The complete request crossing into the proof-generation process carries
+    // no owner secret.
     let secret = key.secret_field();
-    let mut received = guard_args(&c, root, auth.nullifier, None, &with_digest(&d1));
-    received.extend(vrf_guard_inputs(&qc, &path, &auth));
-    assert!(!received.contains(&secret));
+    let args = guard_args(&c, root, auth.nullifier, None, &with_digest(&d1));
+    let request = vrf_proving_request(&args, &qc, &path, &auth);
+    assert!(!request.fields().any(|field| field == &secret));
 }
