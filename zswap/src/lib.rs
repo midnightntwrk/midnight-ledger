@@ -37,9 +37,8 @@ pub(crate) fn ciphertext_to_field(c: &CoinCiphertext) -> transient_crypto::curve
 
 pub(crate) mod compact_slots;
 mod construct;
-pub use construct::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN, guard_args, guarded_nullifier};
+pub use construct::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN, guard_args};
 pub mod error;
-pub mod guards;
 pub mod keys;
 pub mod ledger;
 pub mod local;

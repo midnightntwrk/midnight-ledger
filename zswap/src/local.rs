@@ -240,7 +240,7 @@ impl<D: DB> State<D> {
     ///
     /// Every shielded spend re-derives the coin's type from `preimage`.
     /// `guard` is the guarded spend a guarded type requires, which selects
-    /// the guarded shell circuit; a type without a descriptor takes none.
+    /// the guarded circuit; a type without a descriptor takes none.
     #[instrument(skip(self, rng, guard))]
     pub fn spend<R: Rng + CryptoRng + ?Sized>(
         &self,

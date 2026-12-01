@@ -1,0 +1,242 @@
+{
+  "do_communications_commitment": false,
+  "inner": {
+    "k": 14
+  },
+  "inputs": [
+    {
+      "name": "%color_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%color_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%value",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%root",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%nullifier_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%nullifier_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sk_is_left",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%contract_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%contract_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_0",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_1",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_2",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_3",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_4",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_5",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_6",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_7",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_8",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_9",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_10",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_11",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_12",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_13",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_14",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_15",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%rx",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%ry",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%z",
+      "type": "Scalar<BLS12-381>"
+    }
+  ],
+  "instructions": [
+    {
+      "guard": "0x01",
+      "inputs": [
+        "%color_hi",
+        "%color_lo",
+        "%value",
+        "%root",
+        "%nullifier_hi",
+        "%nullifier_lo",
+        "%sk_is_left",
+        "%contract_hi",
+        "%contract_lo",
+        "%reserved_0",
+        "%reserved_1",
+        "%reserved_2",
+        "%reserved_3",
+        "%reserved_4",
+        "%reserved_5",
+        "%reserved_6",
+        "%reserved_7",
+        "%reserved_8",
+        "%reserved_9",
+        "%reserved_10",
+        "%reserved_11",
+        "%reserved_12",
+        "%reserved_13",
+        "%reserved_14",
+        "%reserved_15"
+      ],
+      "op": "impact"
+    },
+    {
+      "inputs": [
+        "0x42714821bc34edf8aa31dd9cafcf941a9ee860b940ad39ecc08f56a1fb951565",
+        "0x62d9f0eccb2e04feb5bf3af41808894666b5d3ee9f0cbd99ad1f2877cfb89821"
+      ],
+      "op": "from_coordinates",
+      "output": "%p"
+    },
+    {
+      "inputs": [
+        "%rx",
+        "%ry"
+      ],
+      "op": "from_coordinates",
+      "output": "%r"
+    },
+    {
+      "inputs": [
+        "%rx",
+        "%ry",
+        "0x42714821bc34edf8aa31dd9cafcf941a9ee860b940ad39ecc08f56a1fb951565",
+        "0x62d9f0eccb2e04feb5bf3af41808894666b5d3ee9f0cbd99ad1f2877cfb89821",
+        "0x6d69646e696768743a7a737761702d6973737565722d7369675b76315d",
+        "%nullifier_hi",
+        "%nullifier_lo",
+        "%reserved_0",
+        "%reserved_1"
+      ],
+      "op": "transient_hash",
+      "output": "%c"
+    },
+    {
+      "native": "%c",
+      "op": "jubjub_scalar_from_native",
+      "output": "%c_scalar"
+    },
+    {
+      "native": "%z",
+      "op": "jubjub_scalar_from_native",
+      "output": "%z_scalar"
+    },
+    {
+      "op": "ec_mul_generator",
+      "output": "%lhs",
+      "scalar": "%z_scalar"
+    },
+    {
+      "a": "%p",
+      "op": "ec_mul",
+      "output": "%cp",
+      "scalar": "%c_scalar"
+    },
+    {
+      "a": "%r",
+      "b": "%cp",
+      "op": "add",
+      "output": "%rhs"
+    },
+    {
+      "op": "into_coordinates",
+      "outputs": [
+        "%lhs_x",
+        "%lhs_y"
+      ],
+      "point": "%lhs"
+    },
+    {
+      "op": "into_coordinates",
+      "outputs": [
+        "%rhs_x",
+        "%rhs_y"
+      ],
+      "point": "%rhs"
+    },
+    {
+      "a": "%lhs_x",
+      "b": "%rhs_x",
+      "op": "constrain_eq"
+    },
+    {
+      "a": "%lhs_y",
+      "b": "%rhs_y",
+      "op": "constrain_eq"
+    }
+  ],
+  "outputs": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

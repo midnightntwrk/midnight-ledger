@@ -1,0 +1,162 @@
+{
+  "do_communications_commitment": false,
+  "inner": {
+    "k": 14
+  },
+  "inputs": [
+    {
+      "name": "%color_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%color_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%value",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%root",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%nullifier_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%nullifier_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%sk_is_left",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%contract_hi",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%contract_lo",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_0",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_1",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_2",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_3",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_4",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_5",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_6",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_7",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_8",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_9",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_10",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_11",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_12",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_13",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_14",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%reserved_15",
+      "type": "Scalar<BLS12-381>"
+    },
+    {
+      "name": "%x",
+      "type": "Scalar<BLS12-381>"
+    }
+  ],
+  "instructions": [
+    {
+      "guard": "0x01",
+      "inputs": [
+        "%color_hi",
+        "%color_lo",
+        "%value",
+        "%root",
+        "%nullifier_hi",
+        "%nullifier_lo",
+        "%sk_is_left",
+        "%contract_hi",
+        "%contract_lo",
+        "%reserved_0",
+        "%reserved_1",
+        "%reserved_2",
+        "%reserved_3",
+        "%reserved_4",
+        "%reserved_5",
+        "%reserved_6",
+        "%reserved_7",
+        "%reserved_8",
+        "%reserved_9",
+        "%reserved_10",
+        "%reserved_11",
+        "%reserved_12",
+        "%reserved_13",
+        "%reserved_14",
+        "%reserved_15"
+      ],
+      "op": "impact"
+    },
+    {
+      "inputs": [
+        "%x"
+      ],
+      "op": "transient_hash",
+      "output": "%x_hash"
+    },
+    {
+      "a": "%x_hash",
+      "b": "0x38d80be221b1e0b4bbbe29045fac8868127a3ebe84936b26f28018ce702aa455",
+      "op": "constrain_eq"
+    }
+  ],
+  "outputs": [],
+  "version": {
+    "major": 4,
+    "minor": 0
+  }
+}

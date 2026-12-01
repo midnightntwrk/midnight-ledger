@@ -1,0 +1,623 @@
+% Custom spend logic for shielded tokens: proof-of-concept demonstration.
+% Build: nix shell nixpkgs#texliveMedium -c latexmk -pdf slides.tex
+\documentclass[aspectratio=169,11pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{pifont}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,calc,decorations.pathreplacing}
+
+\definecolor{mnblue}{HTML}{1F3A93}
+\definecolor{todaycol}{HTML}{616161}
+\definecolor{plaincol}{HTML}{2E7D32}
+\definecolor{gdcol}{HTML}{0277BD}
+\definecolor{guardcol}{HTML}{E65100}
+\definecolor{ledgercol}{HTML}{6A1B9A}
+\definecolor{badcol}{HTML}{C62828}
+\definecolor{warncol}{HTML}{F9A825}
+
+\setbeamercolor{structure}{fg=mnblue}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{%
+  \hfill\usebeamerfont{footline}\color{gray}\insertframenumber\,/\,\inserttotalframenumber\hspace*{1em}\vspace*{0.6em}}
+\setbeamertemplate{itemize items}[circle]
+
+\newcommand{\yes}{\textcolor{plaincol}{\ding{51}}}
+\newcommand{\no}{\textcolor{gray}{--}}
+\newcommand{\code}[1]{\texttt{\small #1}}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\newcommand{\test}[1]{{\scriptsize\ttfamily #1}}
+% The two circuits of the MIP, each in its own colour.
+\newcommand{\gdc}[1]{\textcolor{gdcol}{#1}}
+\newcommand{\grc}[1]{\textcolor{guardcol}{#1}}
+
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  columns=fullflexible,
+  keepspaces=true,
+  commentstyle=\color{gray},
+  keywordstyle=\color{mnblue}\bfseries,
+  morekeywords={assert},
+  comment=[l]{//},
+}
+
+\tikzset{
+  >={Stealth[length=2mm]},
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=4pt, font=\small},
+  fillbox/.style={box, fill=#1!12, draw=#1!80!black},
+  cell/.style={draw, minimum height=7mm, align=center, font=\scriptsize, inner sep=2pt},
+  step/.style={draw=gdcol!70, fill=white, rounded corners=1pt, align=left,
+    font=\scriptsize, inner sep=3pt, text width=#1},
+  step/.default=6.6cm,
+  lbl/.style={font=\scriptsize, align=center},
+  pi/.style={cell, minimum height=10mm, fill=#1!12},
+  nohyphen/.style={execute at begin node={\hyphenpenalty10000\relax}},
+  status/.style={box, text width=25mm, minimum height=11mm, font=\scriptsize, nohyphen},
+  works/.style={status, fill=plaincol!15, draw=plaincol!80!black},
+  limited/.style={status, fill=warncol!25, draw=warncol!60!black},
+  missing/.style={status, fill=badcol!12, draw=badcol!80!black},
+  rowlabel/.style={font=\scriptsize\bfseries, text=gray, anchor=south west, inner sep=0pt},
+  lane/.style={draw=#1!80!black, fill=#1!10, rounded corners=2pt, align=left,
+    font=\scriptsize, inner sep=3pt, text width=57mm, minimum height=10mm, nohyphen},
+  phase/.style={draw=#1!80!black, fill=#1!10, rounded corners=2pt, align=left,
+    font=\scriptsize, inner sep=3pt, text width=30mm, nohyphen},
+}
+
+\title{Custom Spend Logic for Shielded Tokens}
+\subtitle{Proof of concept on \texttt{custom-spend-logic/poc}}
+\date{}
+
+\begin{document}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Problem and goal}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Today}
+      \begin{itemize}
+        \item One spend circuit for every shielded coin.
+        \item The holder of the secret key, or the owning contract, can
+          spend the coin. No other rule is possible.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Goal}
+      \begin{itemize}
+        \item The issuer of a token type adds a spend rule to today's rule.
+        \item The rule is a \grc{\textbf{guard circuit}}. The
+          \gdc{\textbf{guarded circuit}} makes today's checks and verifies
+          the guard inside the spend proof.
+        \item A spend needs the coin's key \emph{and} the guard.
+        \item A bad \grc{guard circuit} harms only its own token type.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{A token type carries its spend rule}
+  \centering
+  \begin{tikzpicture}[x=1mm, y=1mm]
+    \node[cell, minimum width=30mm, fill=todaycol!10] (sep) at (0,0)
+      {\texttt{"midnight:}\\\texttt{derive\_token"}};
+    \node[cell, minimum width=22mm, fill=todaycol!10, right=0pt of sep] (ds)
+      {domain\_sep\\32 B};
+    \node[cell, minimum width=22mm, fill=todaycol!10, right=0pt of ds] (ca)
+      {contract\\32 B};
+    \node[cell, minimum width=12mm, fill=guardcol!15, right=0pt of ca] (mode)
+      {mode\\1 B};
+    \node[cell, minimum width=12mm, fill=guardcol!15, right=0pt of mode] (ver)
+      {version\\1 B};
+    \node[cell, minimum width=30mm, fill=guardcol!15, right=0pt of ver] (pay)
+      {payload = guard \texttt{vk\_id}\\32 B};
+
+    \draw[decorate, decoration={brace, amplitude=5pt}]
+      (sep.north west) -- (ca.north east)
+      node[midway, above=6pt, lbl] {today's preimage (unchanged)};
+    \draw[decorate, decoration={brace, amplitude=5pt}, guardcol]
+      (mode.north west) -- (pay.north east)
+      node[midway, above=6pt, lbl, text=guardcol] {spend rule descriptor (34 B)\\guarded types only};
+
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}]
+      (sep.south west) -- (pay.south east) coordinate[midway] (all);
+    \node[fillbox=mnblue, below=10mm of all] (hash)
+      {SHA-256 \quad$\Rightarrow$\quad \textbf{shielded token type}};
+    \draw[->] ($(all)+(0,-2mm)$) -- (hash);
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  \begin{itemize}\small
+    \item Mode 1, version 1 names a \grc{guard circuit}. Mode 2 is reserved.
+      The ledger refuses to mint any other descriptor.
+    \item No registry stores the rule. Each spend supplies the preimage, and
+      the circuit derives the type again.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Two spend circuits}
+  \centering
+  \begin{tikzpicture}
+    \node[fillbox=todaycol, text width=26mm, minimum height=34mm] (today) at (0,0)
+      {\textbf{Today's spend}\\[4pt]\scriptsize one circuit\\for every coin\\[4pt]
+       membership\\commitment\\ownership\\nullifier\\value commitment};
+
+    \draw[dashed, gray, thick] (1.9,2.5) -- (1.9,-2.5);
+    \node[lbl, text=gray, anchor=south east] at (1.8,2.5) {today};
+    \node[lbl, text=gray, anchor=south west] at (2.0,2.5) {custom spend logic};
+
+    \node[fillbox=plaincol, text width=47mm, anchor=west, nohyphen] (plain) at (3.9,1.4)
+      {\textbf{Plain circuit}\\[2pt]\scriptsize today's checks\\
+       \textbf{+} derive the type, no descriptor};
+    \node[fillbox=gdcol, text width=47mm, anchor=west, nohyphen] (guarded) at (3.9,-1.3)
+      {\textbf{\gdc{Guarded circuit}}\\[2pt]\scriptsize today's checks\\
+       \textbf{+} derive the type, with descriptor\\
+       \textbf{+} verify the \grc{guard circuit}};
+    \node[fillbox=guardcol, text width=20mm, right=11mm of guarded, nohyphen] (guard)
+      {\textbf{\grc{Guard circuit}}\\[2pt]\scriptsize chosen by the issuer\\size $2^{14}$};
+    \draw[->, thick, guardcol] (guarded) -- node[above, lbl] {verifies} (guard);
+  \end{tikzpicture}
+
+  \vspace{3mm}
+  \small Both circuits prove today's spend statement. The ledger selects the
+  verifying key by the number of accumulators in the proof.
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Which circuit checks what}
+  \centering
+  \small
+  \renewcommand{\arraystretch}{1.1}
+  \begin{tabular}{@{}lcccc@{}}
+    \toprule
+    Check & \textcolor{todaycol}{Today} & \textcolor{plaincol}{Plain}
+      & \gdc{Guarded} & \grc{Guard} \\
+    \midrule
+    Coin is in the commitment tree    & \yes & \yes & \yes & \no \\
+    Coin commitment opens correctly   & \yes & \yes & \yes & \no \\
+    Coin key or contract owns the coin & \yes & \yes & \yes & \no \\
+    Nullifier is today's, for the coin & \yes & \yes & \yes & \no \\
+    \midrule
+    Type derives from its preimage    & \no  & \yes\,{\scriptsize(no descr.)} & \yes\,{\scriptsize(with descr.)} & \no \\
+    Guard key matches the descriptor  & \no  & \no  & \yes & \no \\
+    The issuer's own rule             & \no  & \no  & \no  & \grc{issuer} \\
+    \midrule
+    Value commitment                  & \yes & \yes & \yes & \no \\
+    Transcript: root, nullifier, contract, segment & \yes & \yes & \yes & \no \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{4mm}
+  The \gdc{guarded circuit} makes every check of today's spend. The
+  \grc{guard circuit} only adds the issuer's rule: it can restrict a spend,
+  but it cannot authorise one or choose its nullifier.
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{A guarded spend}
+  \centering
+  \begin{tikzpicture}[node distance=2.5mm]
+    \node[step] (s1) {\textbf{1.} Today's checks: the coin is in the tree, its commitment
+      opens, the coin key or the contract owns it, and its nullifier is today's.};
+    \node[step, below=of s1] (s2) {\textbf{2.} Derive the type:\\
+      SHA-256(sep $\|$ domain\_sep $\|$ contract $\|$ 1 $\|$ 1 $\|$ payload)};
+    \node[step, below=of s2] (s3) {\textbf{3.} $\mathit{vk\_id}$ $=$ payload, as a canonical field element.};
+    \node[step, below=of s3] (s4) {\textbf{4.} Commit to the value under the derived type.};
+    \node[step, below=of s4] (s5) {\textbf{5.} Verify the guard proof with the key bound to
+      $\mathit{vk\_id}$. Expose its accumulator, randomised.};
+    \node[step, below=of s5] (s6) {\textbf{6.} Transcript: root check, insert nullifier,
+      contract, segment.};
+
+    \begin{scope}[on background layer]
+      \node[fit=(s1)(s6), draw=gdcol, fill=gdcol!8, rounded corners=3pt,
+        inner sep=5pt, label={[text=gdcol, font=\small\bfseries]above:Guarded circuit (protocol)}] (gd) {};
+    \end{scope}
+
+    \node[fillbox=guardcol, text width=34mm, anchor=west] (guard)
+      at ($(gd.east |- s2.south)+(18mm,0)$)
+      {\textbf{\grc{Guard circuit}}\\[2pt]\scriptsize chosen by the issuer\\size $2^{14}$\\[2pt]
+       proves the issuer's rule};
+
+    \draw[->, guardcol, thick] (gd.east |- s5.east) -| (guard.south)
+      node[pos=0.75, right, lbl, text=guardcol, align=left]
+      {public inputs:\\type, value, root, nullifier,\\spender, reserved[16]};
+    \draw[->, guardcol, thick] (guard.west) -- node[above, lbl, text=guardcol] {proof} (guard.west -| gd.east);
+
+    \node[fillbox=ledgercol, text width=34mm, anchor=north west] (ledger)
+      at ($(gd.east |- s6.north)+(18mm,0)$)
+      {\textbf{Ledger}\\\scriptsize verifies the proof, then a pairing check on the accumulator};
+    \draw[->, ledgercol, thick] (gd.east |- s6.east) -- node[below, lbl, text=ledgercol] {proof} (ledger.west |- s6.east);
+  \end{tikzpicture}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{A bad guard circuit cannot harm other tokens}
+  \centering
+  \begin{tikzpicture}
+    \tikzset{
+      att/.style={box, draw=badcol, fill=badcol!8, text width=46mm, minimum height=9mm, align=left, font=\scriptsize, nohyphen},
+      def/.style={box, draw=plaincol!80!black, fill=plaincol!8, text width=78mm, minimum height=9mm, align=left, font=\scriptsize, nohyphen},
+    }
+    \foreach \i/\a/\d in {
+      0/{Spend a guarded coin through the plain circuit}/{The plain circuit derives the type with no descriptor. The guarded type's hash includes its descriptor, so the types differ.},
+      1/{Use a weaker \grc{guard circuit} for a token type}/{The \gdc{guarded circuit} binds the guard's key to the $\mathit{vk\_id}$ in the descriptor. The payload must be canonical, so each guard has one name.},
+      2/{Spend without the coin's key, or block a coin with a duplicate nullifier}/{The \gdc{guarded circuit} makes today's ownership check and derives today's nullifier. A guard cannot replace the key or choose the nullifier.},
+      3/{Create value of another type}/{The \gdc{guarded circuit}, not the guard, derives the type and commits to the value.},
+      4/{Escape the guard through a contract's public balance}/{The ledger refuses guarded types in public balances.},
+      5/{Mint a type with an undefined rule}/{The ledger refuses mints of any descriptor except mode 1, version 1 with a canonical payload.}%
+    } {
+      \node[att] (a\i) at (0,-\i*1.1) {\a};
+      \node[def, right=9mm of a\i] (d\i) {\d};
+      \draw[->, thick] (a\i) -- node[above, font=\tiny] {blocked} (d\i);
+    }
+    \node[font=\small\bfseries, text=badcol, above=2mm of a0] {Attack};
+    \node[font=\small\bfseries, text=plaincol, above=2mm of d0] {Defence};
+  \end{tikzpicture}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{PoC guard interface}
+  \centering
+  \begin{tikzpicture}[x=1mm, y=1mm]
+    \node[pi=todaycol, minimum width=12mm] (b) at (0,0) {binding\\$=0$};
+    \node[pi=mnblue,  minimum width=18mm, right=0pt of b] (t) {type\\2 fields};
+    \node[pi=mnblue,  minimum width=12mm, right=0pt of t] (v) {value};
+    \node[pi=mnblue,  minimum width=12mm, right=0pt of v] (r) {root};
+    \node[pi=mnblue,  minimum width=18mm, right=0pt of r] (n) {nullifier\\2 fields};
+    \node[pi=mnblue,  minimum width=16mm, right=0pt of n] (s) {sk\_is\_left};
+    \node[pi=mnblue,  minimum width=18mm, right=0pt of s] (c) {contract\\2 fields};
+    \node[pi=guardcol, minimum width=26mm, right=0pt of c] (res) {reserved\\16 fields};
+
+    \draw[decorate, decoration={brace, amplitude=5pt}]
+      (b.north west) -- (res.north east)
+      node[midway, above=6pt, lbl] {26 public inputs, set by the \gdc{guarded circuit}};
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}]
+      (s.south west) -- (c.south east)
+      node[midway, below=6pt, lbl] {spender:\\user, or contract address};
+    \draw[decorate, decoration={brace, amplitude=5pt, mirror}]
+      (res.south west) -- (res.south east)
+      node[midway, below=6pt, lbl] {passed through\\unchecked};
+  \end{tikzpicture}
+
+  \vspace{6mm}
+  \begin{itemize}\small
+    \item A \grc{guard circuit} is a ZKIR v4 circuit of size $2^{14}$. The
+      descriptor's payload is its \texttt{vk\_id}.
+    \item The \gdc{guarded circuit} computes the root and the nullifier, as
+      today's spend does. The guard reads them but cannot choose them.
+    \item Reserved fields carry data from the spender to the guard, for
+      example a payment digest. The ledger does not see them.
+    \item The guard's own private inputs follow the public inputs.
+    \item This interface differs from the MIP's guard header.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Example guards 1 and 2: open and preimage}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+      \small
+      \begin{itemize}
+        \item \textbf{Open guard} (\code{open.zkir}): no condition. With the
+          \gdc{guarded circuit}, it proves what today's spend proves.
+        \item \textbf{Preimage guard} (\code{preimage.zkir}): the spender
+          must also know a secret $x$ with a fixed hash.
+        \item Neither guard repeats today's checks: the \gdc{guarded
+          circuit} makes them.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.52\textwidth}
+\begin{lstlisting}
+// open.zkir, as pseudo-code
+expose(type, value, root, nullifier,
+       spender, reserved)
+
+// preimage.zkir, as pseudo-code
+expose(type, value, root, nullifier,
+       spender, reserved)
+assert transient_hash(x)
+       == 0x38d8...a455        // x = 7
+\end{lstlisting}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Example guard 3: issuer approval}
+  \centering
+  \begin{tikzpicture}[node distance=30mm]
+    \node[fillbox=mnblue, text width=30mm] (holder) {\textbf{Holder}\\\scriptsize holds the coin key};
+    \node[fillbox=guardcol, text width=30mm, right=of holder] (issuer) {\textbf{Issuer}\\\scriptsize holds the secret $s$\\of $P = s\cdot G$};
+    \node[fillbox=ledgercol, below=10mm of holder, text width=30mm] (ledger) {\textbf{Ledger}};
+
+    \draw[->, thick] ([yshift=2mm]holder.east) -- node[above, lbl] {nullifier, payment digest} ([yshift=2mm]issuer.west);
+    \draw[->, thick] ([yshift=-2mm]issuer.west) -- node[below, lbl] {signature $(R, z)$} ([yshift=-2mm]holder.east);
+    \draw[->, thick] (holder) -- node[right, lbl, align=left] {guarded spend: coin key\\and guard proof} (ledger);
+
+    \draw[badcol, dashed, thick] ($(holder.north east)!0.5!(issuer.north west)+(0,2mm)$)
+      node[above, lbl, text=badcol] {the coin key never crosses this line}
+      -- ($(holder.south east)!0.5!(issuer.south west)+(0,-2mm)$);
+  \end{tikzpicture}
+
+  \vspace{4mm}
+  \begin{itemize}\small
+    \item The guard (\code{issuer.zkir}) fixes the issuer's key $P$. It checks
+      a Schnorr signature: $z\cdot G = R + c\cdot P$, where $c$ hashes $R$,
+      $P$, the nullifier and the payment digest in \texttt{reserved[0..2]}.
+    \item The nullifier is today's, so one approval covers one coin. The
+      holder still needs the coin key: the issuer alone cannot spend.
+    \item The issuer sees the nullifier, so it can recognise the spend on
+      chain.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Guard verification in ZKIR}
+  Six new instructions in the \gdc{guarded circuit}:
+\begin{lstlisting}
+inner_proof           guard 0x01                          -> %guard_proof
+assign_unbound_vk     guard 0x01  k = 14  public inputs = 26   -> %guard_vk
+bind_vk               guard 0x01  %guard_vk  hash = %payload_vk_id  -> %guard_key
+prepare_verification  guard 0x01  %guard_key  [0, type, value, root, nullifier, ...]  %guard_proof
+                                                          -> %guard_acc
+randomize_accumulator %guard_acc  factor = %factor        -> %spend_acc
+verify_accumulator    %spend_acc
+\end{lstlisting}
+  \vspace{2mm}
+  \small
+  \begin{itemize}
+    \item \texttt{bind\_vk}: the guard's key must hash to the descriptor's
+      \texttt{vk\_id}.
+    \item The accumulator is a public part of the proof. The ledger finishes
+      the check with it.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Cost}
+  \centering
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    Spend circuit & Public inputs & Proof size (bytes) \\
+    \midrule
+    Today (ZKIR v2)                    & 68 & 4\,835 \\
+    \textcolor{plaincol}{Plain} (ZKIR v4) & 68 & 4\,519 \\
+    \gdc{Guarded} (ZKIR v4)            & 80 & 6\,455 \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{6mm}
+  \begin{itemize}\small
+    \item The \gdc{guarded circuit} verifies a proof inside the circuit.
+      Its 12 extra public inputs hold the accumulator.
+    \item Circuit sizes: plain $2^{15}$, \gdc{guarded} $2^{20}$,
+      \grc{guard} $2^{14} = 16\,384$ rows.
+    \item Rows used: \gdc{guarded circuit} 921\,592 (today's checks
+      included); open guard 52, preimage guard 73, issuer guard 1\,531.
+    \item One guarded spend on 18 cores, key generation included: 2\,min
+      33\,s and 18.4\,GiB of memory. The test runs peaked at about 20\,GiB.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Demonstration}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.05}
+  \begin{tabular}{@{}p{0.27\textwidth}p{0.56\textwidth}l@{}}
+    \toprule
+    Run & Shows & Memory \\
+    \midrule
+    zswap \code{spend\_rules}
+      & The descriptor selects the circuit. A wrong preimage or an undefined
+        descriptor is refused. Even with the open guard, a wrong coin key or
+        contract cannot spend. & low \\
+    zswap \code{guards}
+      & Each example guard accepts only its own spends. A wrong secret,
+        issuer key, signature, coin or payment is refused. & low \\
+    zswap \code{guarded\_spend}
+      & A real guarded proof. A wrong segment, accumulator, nullifier or
+        guard is refused. & 20\,GB \\
+    ledger \code{custom\_spend\_logic}
+      & The ledger applies guarded spends with the preimage and issuer
+        guards. It refuses forgeries and double spends. & 20\,GB \\
+    example \code{spend\_guard}
+      & One guarded spend with the open guard, step by step. & 20\,GB \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{3mm}
+  Commands: see the appendix.
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Status}
+  \centering
+  \begin{tikzpicture}[node distance=7mm and 5mm]
+    \node[limited] (write) {\textbf{Write a guard}\\raw ZKIR only};
+    \node[limited, right=of write] (name) {\textbf{Name it in a type}\\Rust tested; JS API untested};
+    \node[limited, right=of name] (mint) {\textbf{Mint the type}\\ledger checks the rule; not shown from a contract};
+
+    \node[missing, below=of write] (learn) {\textbf{Learn the type's preimage}\\no way for wallets yet};
+    \node[limited, right=of learn] (guard) {\textbf{Prove the guard}\\Rust API only};
+    \node[limited, right=of guard] (spend) {\textbf{Prove the spend}\\works; about 20\,GB};
+    \node[works, right=of spend] (verify) {\textbf{Ledger verifies}\\refuses forgeries and double spends};
+
+    \node[missing, below=of learn] (bind) {\textbf{Bind the payment}\\the ledger does not check it};
+    \node[limited, right=of bind] (held) {\textbf{Contract-held coins}\\zswap test only};
+    \node[missing, right=of held] (balance) {\textbf{Public balances}\\refused for guarded types};
+    \node[missing, right=of balance] (mode2) {\textbf{Mode 2}\\reserved, not built};
+
+    \draw[->] (write) -- (name);
+    \draw[->] (name) -- (mint);
+    \draw[->] (learn) -- (guard);
+    \draw[->] (guard) -- (spend);
+    \draw[->] (spend) -- (verify);
+
+    \node[rowlabel] at ($(write.north west)+(0,1mm)$) {Issuer};
+    \node[rowlabel] at ($(learn.north west)+(0,1mm)$) {Holder};
+    \node[rowlabel] at ($(bind.north west)+(0,1mm)$) {Beyond a simple transfer};
+
+    \node[works, text width=24mm, minimum height=5mm, anchor=north west]
+      (k1) at ($(bind.south west)+(0,-4mm)$) {works, tested};
+    \node[limited, text width=24mm, minimum height=5mm, right=3mm of k1] (k2) {works with limits};
+    \node[missing, text width=24mm, minimum height=5mm, right=3mm of k2] {missing};
+  \end{tikzpicture}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{What works}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.0}
+  \begin{tabular}{@{}L{0.56\textwidth}L{0.40\textwidth}@{}}
+    \toprule
+    Capability & Test \\
+    \midrule
+    A type names its guard. A type with no descriptor keeps today's
+      derivation.
+      & \test{custom\_spend} (coin-structure) \\
+    The ledger refuses mints of undefined spend rules.
+      & \test{only\_defined\_descriptors\_are\_minted} \\
+    The ledger applies guarded spends with the preimage and issuer guards,
+      and unguarded spends as before.
+      & \test{preimage\_guard\_spend}\newline\test{issuer\_guard\_spend} \\
+    With the wrong guard secret, the wrong signature, or the wrong guard,
+      no proof can be made.
+      & \test{preimage\_guard\_spend}\newline\test{issuer\_guard\_spend}\newline
+        \test{guarded\_spend} (zswap) \\
+    The ledger refuses forged guarded proofs and double spends.
+      & \test{ledger\_refuses\_forged\_guarded\_spends}\newline
+        \test{issuer\_guard\_spend} \\
+    A guarded spend needs the coin key or the contract, whatever the guard.
+      & \test{spend\_rules} (zswap) \\
+    A guarded coin held by a contract is proved and verified.
+      & \test{guarded\_spend} (zswap) \\
+    The \gdc{guarded circuit} keeps every check of today's spend.
+      & \test{guarded\_circuit\_keeps\_todays\_spend}\newline
+        example \test{spend\_guard} \\
+    \bottomrule
+  \end{tabular}
+
+  \vspace{2mm}
+  \scriptsize All of these tests pass. The example guards are not part of the
+  protocol.
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{What does not work yet}
+  \footnotesize
+  \setlength{\leftmargini}{1.1em}
+  \begin{columns}[T,onlytextwidth]
+    \begin{column}{0.32\textwidth}
+      \textbf{\textcolor{badcol}{Protocol}}
+      \begin{itemize}\setlength{\itemsep}{0pt}
+        \item The ledger does not check a guard's payment digest. An
+          issuer's approval binds the coin, not its payment.
+        \item Guarded types cannot enter public balances.
+        \item Mode 2 (contract-call rules) is not built.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{\textcolor{badcol}{Tools}}
+      \begin{itemize}\setlength{\itemsep}{0pt}
+        \item The example guards are raw ZKIR JSON. Guards in Compact are
+          not shown.
+        \item Minting a guarded type from a contract is not shown.
+        \item Every spend, guarded or not, needs the type's preimage.
+          Wallets cannot learn it yet.
+        \item JS API: reserved arguments are always zero, contract calls
+          carry no type preimages, and no helper builds a guard proof.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.32\textwidth}
+      \textbf{\textcolor{badcol}{Performance and readiness}}
+      \begin{itemize}\setlength{\itemsep}{0pt}
+        \item A guarded spend proof needs about 20\,GB of memory: a large
+          machine or a proving service.
+        \item A guard has at most 16\,384 rows. The issuer's signature
+          check uses 1\,531.
+        \item Spend prover keys are made at first use. The fee for the
+          pairing check is an estimate.
+        \item CI's parameters stop at $2^{18}$, so zswap's guarded proof
+          tests fail in CI.
+        \item The specification is not updated.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{What it would take}
+  \centering
+  \begin{tikzpicture}[node distance=3mm and 9mm]
+    \node[lane=ledgercol] (zkir) {\textbf{2. ZKIR and proving}\\
+      Release ZKIR v4 with recursion.
+      Ship spend prover keys.};
+    \node[lane=gdcol, below=of zkir] (ledger) {\textbf{3. Circuits and ledger}\\
+      Final \gdc{guarded circuit} and guard interface. Ledger check of the
+      payment digest. Measured fees. Specification.};
+    \node[lane=guardcol, below=of ledger] (sdk) {\textbf{4. Compact and SDK}\\
+      \grc{Guard circuits} in Compact. Guarded mints from contracts. JS:
+      reserved arguments, call preimages, guard proving.};
+    \node[lane=todaycol, below=of sdk] (wallet) {\textbf{5. Wallets and indexer}\\
+      Learn and store type preimages. Authorisation flows, such as issuer
+      approval.
+      Remote proving client.};
+
+    \coordinate (lanes-west) at ($(ledger.west)!0.5!(sdk.west)$);
+    \coordinate (lanes-east) at ($(ledger.east)!0.5!(sdk.east)$);
+    \node[phase=mnblue, left=7mm of lanes-west] (decide)
+      {\textbf{1. Decide}\\[2pt]
+       Guard header and \texttt{vk\_id} hash.\\[1pt]
+       How a guard binds the payment.};
+    \node[phase=plaincol, right=7mm of lanes-east] (release)
+      {\textbf{6. Assure and release}\\[2pt]
+       Security audit.\\[1pt]
+       Guidance for guard authors.\\[1pt]
+       Testnet.\\[1pt]
+       Ledger upgrade.};
+
+    \foreach \n in {zkir, ledger, sdk, wallet} {
+      \draw[->] (decide.east) -- (\n.west);
+      \draw[->] (\n.east) -- (release.west);
+    }
+    \draw[->, thick] ($(zkir.south)+(20mm,0)$) -- ($(ledger.north)+(20mm,0)$);
+    \draw[->, thick] ($(sdk.south)+(20mm,0)$) -- ($(wallet.north)+(20mm,0)$);
+  \end{tikzpicture}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}[fragile]{Appendix: running the demonstration}
+  \footnotesize From the checkout root:
+\begin{lstlisting}[deletecomment={[l]//}, morecomment={[l]\#}]
+# Quick runs, in the CI shell.
+midnight-ledger-check test midnight-zswap --test spend_rules
+midnight-ledger-check test midnight-zswap --test guards
+
+# The 20 GB runs need the public parameters for 2^20. The flake's shells stop at 2^18.
+# Copy, do not link: garbage collection can remove the store path.
+PP=$PWD/target/tmp/zk-params
+mkdir -p "$PP"
+cp -rL "$(nix develop .#ci -c printenv MIDNIGHT_PP)"/. "$PP"/
+chmod -R u+w "$PP"
+curl -fL -o "$PP/bls_midnight_2p20" https://srs.midnight.network/bls_midnight_2p20
+
+# Each needs about 20 GB of memory, so run one at a time.
+run() { nix develop .#ci -c env MIDNIGHT_PP="$PP" "$@"; }
+run cargo test --release -p midnight-zswap --test guarded_spend
+run cargo test --release -p midnight-ledger-v10 --features proving \
+  --test custom_spend_logic -- --test-threads=1
+run cargo run --release -p midnight-zswap --example spend_guard
+\end{lstlisting}
+\end{frame}
+
+\end{document}

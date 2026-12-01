@@ -11,36 +11,33 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The two proof-of-concept guards, checked against their circuits without
-//! proving: the hash-preimage guard (PoC 1) and the VRF guard (PoC 2).
+//! The example guards, checked against their circuits without proving.
 //!
-//! Under the guarded shell circuit, a guard does all of a spend's checks
-//! but the value commitment, the nullifier's namespace and the guard's
-//! binding, so each guard here also proves the coin's membership, its
-//! commitment and its nullifier.
+//! The guarded spend circuit makes today's spend checks itself: the coin's
+//! membership, its commitment, its ownership by the coin secret key or the
+//! contract, and its nullifier. A guard only adds a condition, on the
+//! spend's arguments and its own witnesses.
 
-use base_crypto::hash::{HashOutput, persistent_hash};
-use coin_structure::coin::{
-    Info as CoinInfo, Nullifier, PublicKey as CoinPublicKey, QualifiedInfo as QualifiedCoinInfo,
-    SecretKey, ShieldedTokenType,
-};
+use base_crypto::hash::HashOutput;
+use coin_structure::coin::{Info as CoinInfo, Nullifier, ShieldedTokenType};
 use coin_structure::contract::ContractAddress;
-use coin_structure::transfer::{Recipient, SenderEvidence};
-use midnight_zswap::guards::{
-    VrfAuthorization, VrfKey, preimage_guard_inputs, preimage_guard_ir, vrf_guard_inputs,
-    vrf_guard_ir,
+#[path = "../examples/guards/mod.rs"]
+mod guards;
+use guards::{
+    IssuerKey, OTHER_PREIMAGE_VALUE, PREIMAGE_VALUE, issuer_guard_inputs, issuer_guard_ir,
+    issuer_message, open_guard_ir, other_preimage_guard_ir, preimage_guard_inputs,
+    preimage_guard_ir,
 };
 use midnight_zswap::spend_ir::guard_preimage;
-use midnight_zswap::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN, guard_args, guarded_nullifier};
+use midnight_zswap::{GUARD_ARGS_LEN, GUARD_RESERVED_LEN, guard_args};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
-use std::borrow::Cow;
-use storage::db::InMemoryDB;
-use transient_crypto::curve::Fr;
-use transient_crypto::hash::transient_hash;
-use transient_crypto::merkle_tree::{MerklePath, MerkleTree, MerkleTreeDigest};
+use transient_crypto::curve::{EmbeddedFr, Fr};
+use transient_crypto::merkle_tree::MerkleTreeDigest;
 use transient_crypto::proofs::Zkir;
 use transient_crypto::repr::FieldRepr;
+use transient_crypto::schnorr::{self, SchnorrSignature};
+use zkir_v4::IrSource;
 
 fn fields<T: FieldRepr + ?Sized>(value: &T) -> Vec<Fr> {
     let mut out = Vec::new();
@@ -56,35 +53,40 @@ fn coin(rng: &mut StdRng, type_: ShieldedTokenType) -> CoinInfo {
     }
 }
 
-/// `coin`, paid to `recipient`, at a random index of a fresh tree: the
-/// qualified coin, its path and the tree's root.
-fn in_tree(
-    rng: &mut StdRng,
-    coin: &CoinInfo,
-    recipient: &Recipient,
-) -> (
-    QualifiedCoinInfo,
-    MerklePath<((), HashOutput)>,
-    MerkleTreeDigest,
-) {
-    let index = rng.gen_range(0..1024);
-    let com = coin.commitment(recipient);
-    let tree = MerkleTree::<(), InMemoryDB>::blank(32)
-        .try_update_hash(index, com.0, ())
-        .expect("fresh tree")
-        .rehash();
-    let path = tree.path_for_leaf(index, ((), com.0)).expect("leaf path");
-    (coin.qualify(index), path, tree.root().expect("rehashed"))
-}
-
 fn zero_reserved() -> Vec<Fr> {
     vec![Fr::from(0u64); GUARD_RESERVED_LEN]
 }
 
-/// `guard(type, value, root, nullifier, spender, reserved)`, in the ledger's
-/// field encoding.
+/// Whether `guard` accepts `witnesses` for a spend with the arguments
+/// `args`.
+fn accepts(guard: &IrSource, args: &[Fr], witnesses: &[Fr]) -> bool {
+    let mut inputs = args.to_vec();
+    inputs.extend_from_slice(witnesses);
+    guard.check(&guard_preimage(args, inputs, vec![])).is_ok()
+}
+
+/// Random arguments of a spend: of a user's coin, or a contract's.
+fn random_args(rng: &mut StdRng, reserved: &[Fr]) -> (Nullifier, Vec<Fr>) {
+    let type_ = rng.r#gen();
+    let c = coin(rng, type_);
+    let nullifier: Nullifier = rng.r#gen();
+    let contract = rng
+        .r#gen::<bool>()
+        .then(|| ContractAddress(HashOutput(rng.r#gen())));
+    let args = guard_args(
+        &c,
+        MerkleTreeDigest(rng.r#gen()),
+        nullifier,
+        contract,
+        reserved,
+    );
+    (nullifier, args)
+}
+
+/// `guard(type, value, root, nullifier, spender, reserved)`, in the
+/// ledger's field encoding.
 #[test]
-fn guard_arguments_follow_the_shell_header() {
+fn guard_arguments_follow_the_spend_header() {
     let mut rng = StdRng::seed_from_u64(0x61);
     assert_eq!(GUARD_RESERVED_LEN, 16);
     assert_eq!(GUARD_ARGS_LEN, 2 + 1 + 1 + 2 + 1 + 2 + GUARD_RESERVED_LEN);
@@ -111,215 +113,114 @@ fn guard_arguments_follow_the_shell_header() {
     assert_eq!(args[7..9], fields(&contract)[..]);
 }
 
-/// The nullifier a guarded spend publishes is the guard's, in the coin
-/// type's namespace: no guard can publish another type's nullifier.
+/// The open guard adds no condition: it accepts every spend.
 #[test]
-fn guarded_nullifiers_are_namespaced_by_type() {
+fn open_guard_accepts_every_spend() {
     let mut rng = StdRng::seed_from_u64(0x62);
-    let nullifier: Nullifier = rng.r#gen();
-    let a: ShieldedTokenType = rng.r#gen();
-    let b: ShieldedTokenType = rng.r#gen();
-    let expected =
-        persistent_hash(&[&b"midnight:zswap-gn[v1]"[..], &a.0.0, &nullifier.0.0].concat());
-    assert_eq!(guarded_nullifier(a, nullifier).0, expected);
-    assert_ne!(
-        guarded_nullifier(a, nullifier),
-        guarded_nullifier(b, nullifier)
-    );
-    assert_ne!(guarded_nullifier(a, nullifier), nullifier);
+    let guard = open_guard_ir();
+    for _ in 0..4 {
+        let reserved: Vec<Fr> = (0..GUARD_RESERVED_LEN).map(|_| rng.r#gen()).collect();
+        let (_, args) = random_args(&mut rng, &reserved);
+        assert!(accepts(&guard, &args, &[]));
+    }
 }
 
-/// PoC 1: the guard accepts a spend by the coin's owner who knows the
-/// preimage of the hash it fixes, and nothing else.
+/// The hash-preimage guard accepts a spend exactly when the spender knows
+/// the preimage it fixes, whatever the spend.
 #[test]
-fn preimage_guard_accepts_exactly_its_spend() {
+fn preimage_guard_accepts_exactly_its_preimage() {
     let mut rng = StdRng::seed_from_u64(0x63);
-    let x: Fr = rng.r#gen();
-    let guard = preimage_guard_ir(transient_hash(&[x]));
-    let type_ = rng.r#gen();
-
-    let check = |c: &QualifiedCoinInfo,
-                 sender: &SenderEvidence<'_>,
-                 path: &MerklePath<((), HashOutput)>,
-                 root: MerkleTreeDigest,
-                 nullifier: Nullifier,
-                 preimage: Fr| {
-        let contract = match sender {
-            SenderEvidence::Contract(addr) => Some(*addr),
-            SenderEvidence::User(_) => None,
-        };
-        let args = guard_args(
-            &CoinInfo::from(c),
-            root,
-            nullifier,
-            contract,
-            &zero_reserved(),
+    let guard = preimage_guard_ir();
+    let x = Fr::from(PREIMAGE_VALUE);
+    for _ in 0..4 {
+        let (_, args) = random_args(&mut rng, &zero_reserved());
+        assert!(accepts(&guard, &args, &preimage_guard_inputs(x)));
+        assert!(
+            !accepts(&guard, &args, &preimage_guard_inputs(x + Fr::from(1u64))),
+            "a wrong preimage"
         );
-        let mut inputs = args.clone();
-        inputs.extend(preimage_guard_inputs(c, sender, path, preimage));
-        guard.check(&guard_preimage(&args, inputs, vec![]))
-    };
-
-    // A user's coin.
-    let sk = SecretKey(rng.r#gen());
-    let user = SenderEvidence::User(Cow::Borrowed(&sk));
-    let c = coin(&mut rng, type_);
-    let (qc, path, root) = in_tree(&mut rng, &c, &Recipient::from(user.clone()));
-    let nf = c.nullifier(&user);
-    check(&qc, &user, &path, root, nf, x).expect("the owner with the preimage spends");
-    assert!(
-        check(&qc, &user, &path, root, nf, x + Fr::from(1u64)).is_err(),
-        "wrong preimage"
-    );
-    assert!(
-        check(&qc, &user, &path, MerkleTreeDigest(rng.r#gen()), nf, x).is_err(),
-        "a coin under another root"
-    );
-    assert!(
-        check(&qc, &user, &path, root, rng.r#gen(), x).is_err(),
-        "another nullifier"
-    );
-    let other = SecretKey(rng.r#gen());
-    let thief = SenderEvidence::User(Cow::Borrowed(&other));
-    assert!(
-        check(&qc, &thief, &path, root, c.nullifier(&thief), x).is_err(),
-        "another key"
-    );
-    let forged = QualifiedCoinInfo {
-        value: qc.value + 1,
-        ..qc
-    };
-    assert!(
-        check(&forged, &user, &path, root, nf, x).is_err(),
-        "another value"
-    );
-
-    // A contract's coin.
-    let contract = SenderEvidence::Contract(ContractAddress(HashOutput(rng.r#gen())));
-    let c = coin(&mut rng, type_);
-    let (qc, path, root) = in_tree(&mut rng, &c, &Recipient::from(contract.clone()));
-    check(&qc, &contract, &path, root, c.nullifier(&contract), x)
-        .expect("a contract's coin spends with the preimage");
-}
-
-/// PoC 2's statement, for `auth` on the coin at `path`.
-fn vrf_check(
-    guard: &zkir_v4::IrSource,
-    c: &QualifiedCoinInfo,
-    path: &MerklePath<((), HashOutput)>,
-    root: MerkleTreeDigest,
-    auth: &VrfAuthorization,
-    reserved: &[Fr],
-) -> Result<(), String> {
-    let args = guard_args(&CoinInfo::from(c), root, auth.nullifier, None, reserved);
-    let mut inputs = args.clone();
-    inputs.extend(vrf_guard_inputs(c, path, auth));
-    guard
-        .check(&guard_preimage(&args, inputs, vec![]))
-        .map(|_| ())
-        .map_err(|e| format!("{e:?}"))
+    }
+    // The other preimage guard fixes another preimage.
+    let other = other_preimage_guard_ir();
+    let (_, args) = random_args(&mut rng, &zero_reserved());
+    let y = Fr::from(OTHER_PREIMAGE_VALUE);
+    assert!(accepts(&other, &args, &preimage_guard_inputs(y)));
+    assert!(!accepts(&other, &args, &preimage_guard_inputs(x)));
+    assert!(!accepts(&guard, &args, &preimage_guard_inputs(y)));
 }
 
 fn digest(rng: &mut StdRng) -> [Fr; 2] {
-    let bytes: [u8; 32] = rng.r#gen();
-    let f = fields(&HashOutput(bytes));
+    let f = fields(&HashOutput(rng.r#gen()));
     [f[0], f[1]]
 }
 
 fn with_digest(d: &[Fr; 2]) -> Vec<Fr> {
     let mut r = zero_reserved();
-    r[0] = d[0];
-    r[1] = d[1];
+    r[..2].copy_from_slice(d);
     r
 }
 
-/// PoC 2: the guard accepts a spend the coin's owner authorised for a
-/// payment, with the owner's VRF nullifier, and nothing else; and the
-/// owner's key never enters what the prover receives.
+/// The issuer guard accepts a spend exactly when the issuer whose key it
+/// fixes signed the coin's nullifier and the payment's digest,
+/// `reserved[0..2]`.
 #[test]
-fn vrf_guard_accepts_exactly_the_owners_authorization() {
+fn issuer_guard_accepts_exactly_the_issuers_signature() {
     let mut rng = StdRng::seed_from_u64(0x64);
-    let guard = vrf_guard_ir();
-    let key = VrfKey::random(&mut rng);
-    let owner: CoinPublicKey = key.owner();
-    let type_ = rng.r#gen();
-    let c = coin(&mut rng, type_);
-    let (qc, path, root) = in_tree(&mut rng, &c, &Recipient::User(owner));
+    let guard = issuer_guard_ir();
+    let issuer = IssuerKey::example();
+    let d = digest(&mut rng);
+    let reserved = with_digest(&d);
+    let (nullifier, args) = random_args(&mut rng, &reserved);
 
-    let d1 = digest(&mut rng);
-    let auth = key.authorize(&mut rng, &c, &d1);
-    vrf_check(&guard, &qc, &path, root, &auth, &with_digest(&d1))
-        .expect("the owner's authorisation spends the coin");
-
-    // One nullifier per coin, whatever the payment.
-    let d2 = digest(&mut rng);
-    let auth2 = key.authorize(&mut rng, &c, &d2);
-    assert_eq!(auth.nullifier, auth2.nullifier);
-    assert_eq!(auth.nullifier, key.nullifier(&c));
-    let other = coin(&mut rng, c.type_);
-    assert_ne!(key.nullifier(&other), auth.nullifier);
-
-    // The authorisation binds its payment.
+    let sig = issuer.sign(&mut rng, &nullifier, &d);
+    assert!(schnorr::verify(
+        issuer.public_key(),
+        &issuer_message(&nullifier, &d),
+        &sig
+    ));
     assert!(
-        vrf_check(&guard, &qc, &path, root, &auth, &with_digest(&d2)).is_err(),
-        "an authorisation for another payment"
+        accepts(&guard, &args, &issuer_guard_inputs(&sig)),
+        "the issuer's signature"
     );
-    // Only the owner's key authorises the coin.
-    let thief = VrfKey::random(&mut rng);
-    let stolen = thief.authorize(&mut rng, &c, &d1);
+    // A signature binds its coin: it spends no other coin.
+    let (_, other_coin) = random_args(&mut rng, &reserved);
     assert!(
-        vrf_check(&guard, &qc, &path, root, &stolen, &with_digest(&d1)).is_err(),
-        "another key's authorisation"
+        !accepts(&guard, &other_coin, &issuer_guard_inputs(&sig)),
+        "another coin's signature"
     );
-    // An authorisation of one coin spends no other coin of the owner's.
-    let sibling = coin(&mut rng, c.type_);
-    let (qs, spath, sroot) = in_tree(&mut rng, &sibling, &Recipient::User(owner));
+    // It binds its payment.
+    let other_digest = digest(&mut rng);
+    let other_payment = issuer.sign(&mut rng, &nullifier, &other_digest);
     assert!(
-        vrf_check(&guard, &qs, &spath, sroot, &auth, &with_digest(&d1)).is_err(),
-        "another coin's authorisation"
+        !accepts(&guard, &args, &issuer_guard_inputs(&other_payment)),
+        "another payment's signature"
     );
-    // The nullifier is the VRF's, not the prover's choice.
-    let mut renamed = auth.clone();
-    renamed.nullifier = rng.r#gen();
+    // Only the issuer's key signs.
+    let forger = IssuerKey::random(&mut rng);
     assert!(
-        vrf_check(&guard, &qc, &path, root, &renamed, &with_digest(&d1)).is_err(),
-        "another nullifier"
+        !accepts(
+            &guard,
+            &args,
+            &issuer_guard_inputs(&forger.sign(&mut rng, &nullifier, &d))
+        ),
+        "another key's signature"
     );
-    // The response is the owner's, not the prover's choice.
-    let mut tampered = auth.clone();
-    tampered.response = tampered.response + Fr::from(1u64);
+    // The signature is the issuer's, not the prover's, to choose.
+    let tampered = SchnorrSignature {
+        response: sig.response + EmbeddedFr::from(1u64),
+        ..sig
+    };
     assert!(
-        vrf_check(&guard, &qc, &path, root, &tampered, &with_digest(&d1)).is_err(),
+        !accepts(&guard, &args, &issuer_guard_inputs(&tampered)),
         "a tampered response"
     );
-    // The coin must be in the tree.
+    let other_sig = issuer.sign(&mut rng, &nullifier, &d);
+    let mixed = SchnorrSignature {
+        announcement: other_sig.announcement,
+        ..sig
+    };
     assert!(
-        vrf_check(
-            &guard,
-            &qc,
-            &path,
-            MerkleTreeDigest(rng.r#gen()),
-            &auth,
-            &with_digest(&d1)
-        )
-        .is_err(),
-        "a coin under another root"
+        !accepts(&guard, &args, &issuer_guard_inputs(&mixed)),
+        "a tampered announcement"
     );
-    // A contract's coin has no VRF owner.
-    let args = guard_args(
-        &c,
-        root,
-        auth.nullifier,
-        Some(ContractAddress(HashOutput(rng.r#gen()))),
-        &with_digest(&d1),
-    );
-    let mut inputs = args.clone();
-    inputs.extend(vrf_guard_inputs(&qc, &path, &auth));
-    assert!(guard.check(&guard_preimage(&args, inputs, vec![])).is_err());
-
-    // What the prover receives carries no secret.
-    let secret = key.secret_field();
-    let mut received = guard_args(&c, root, auth.nullifier, None, &with_digest(&d1));
-    received.extend(vrf_guard_inputs(&qc, &path, &auth));
-    assert!(!received.contains(&secret));
 }
