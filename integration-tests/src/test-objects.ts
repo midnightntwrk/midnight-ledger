@@ -55,7 +55,7 @@ import {
 import crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v2';
+import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v4';
 import { generateHex, loadBinaryFile } from './test-utils';
 
 export const VERSION_HEADER = '0200';
@@ -318,6 +318,13 @@ export class Static {
       end -= 1;
     }
     return value.slice(0, end);
+  }
+
+  /** Puts back the trailing zeros that a value stored in contract state has lost. */
+  static padWithZeros(value: Uint8Array, length: number): Uint8Array {
+    const padded = new Uint8Array(length);
+    padded.set(value);
+    return padded;
   }
 
   static defaultShieldedTokenType = (): ShieldedTokenType => ({
