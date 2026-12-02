@@ -28,6 +28,7 @@ import {
   type Nonce,
   type Op,
   type PreBinding,
+  type Proof,
   type PreProof,
   type PublicAddress,
   type QualifiedShieldedCoinInfo,
@@ -54,9 +55,11 @@ import {
 } from '@midnightntwrk/ledger';
 import crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v4';
-import { generateHex, loadBinaryFile } from './test-utils';
+import { generateHex, loadBinaryFile } from './test-utils.js';
 
 export const VERSION_HEADER = '0200';
 export const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
@@ -338,6 +341,82 @@ export class Static {
   });
 }
 
+/**
+ * The circuits of `circuits_of_every_ir_version` in `ledger/src/test_utilities.rs`, by key location.
+ * Each takes a one-`noop` call and is keyed the way its IR version was when it was current.
+ */
+const TEST_CIRCUITS = {
+  'ir-2.0': { verifierKeyVersion: 6, proofVersion: 'V2' },
+  'ir-2.1': { verifierKeyVersion: 6, proofVersion: 'V2' },
+  'ir-2.2': { verifierKeyVersion: 7, proofVersion: 'V3' },
+  'ir-3.1': { verifierKeyVersion: 7, proofVersion: 'V3' },
+  'ir-4.0': { verifierKeyVersion: 8, proofVersion: 'V4' }
+} as const;
+
+export type TestCircuit = keyof typeof TEST_CIRCUITS;
+
+export const isTestCircuit = (keyLocation: string): keyLocation is TestCircuit =>
+  Object.prototype.hasOwnProperty.call(TEST_CIRCUITS, keyLocation);
+
+const testCircuitCache = new Map<TestCircuit, ProvingKeyMaterial>();
+
+// This module runs from `src` under vitest and from `dist/src` in the WASM prover worker, so walk up
+// from it to the package root rather than depending on the working directory.
+const circuitsDir = (): string => {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  while (!existsSync(path.join(dir, 'resources/circuits'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      throw new Error(`no resources/circuits above ${fileURLToPath(import.meta.url)}`);
+    }
+    dir = parent;
+  }
+  return path.join(dir, 'resources/circuits');
+};
+
+export class TestResource {
+  static operationVerifierKey = (): Uint8Array => loadBinaryFile('../resources/sample_vk.verifier');
+
+  /**
+   * A verifier key carrying the tag `verifier-key[v<keyVersion>]`. A key is
+   * parsed on first use, so the five bytes after the tag (a length, then four
+   * bytes) need not be a real key. The newest version reads its first four
+   * bytes as a count when it is loaded, so they are zero.
+   */
+  static taggedVerifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
+    new Uint8Array([...new TextEncoder().encode(`midnight:verifier-key[v${keyVersion}]:`), 16, 0, 0, 0, 0]);
+
+  static circuits = (): { name: TestCircuit; verifierKeyVersion: 6 | 7 | 8; proofVersion: 'V2' | 'V3' | 'V4' }[] =>
+    (Object.keys(TEST_CIRCUITS) as TestCircuit[]).map((name) => ({ name, ...TEST_CIRCUITS[name] }));
+
+  static circuit = (name: TestCircuit): ProvingKeyMaterial => {
+    const cached = testCircuitCache.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const dir = circuitsDir();
+    const read = (ext: string): Uint8Array => new Uint8Array(readFileSync(path.join(dir, `${name}.${ext}`)));
+    const material = { proverKey: read('prover'), verifierKey: read('verifier'), ir: read('bzkir') };
+    testCircuitCache.set(name, material);
+    return material;
+  };
+
+  static realVerifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
+    TestResource.circuit(({ 6: 'ir-2.1', 7: 'ir-3.1', 8: 'ir-4.0' } as const)[keyVersion]).verifierKey;
+
+  static circuitAt = (keyLocation: string): ProvingKeyMaterial | undefined =>
+    isTestCircuit(keyLocation) ? TestResource.circuit(keyLocation) : undefined;
+
+  /** Transactions proven by `ledger/tests/verify-proof.rs`; the call's proof carries one deferred accumulator. */
+  static verifyProofTx = (name: 'deploy' | 'call'): Transaction<SignatureEnabled, Proof, PreBinding> =>
+    Transaction.deserialize(
+      'signature',
+      'proof',
+      'pre-binding',
+      loadBinaryFile(`../resources/verify-proof/${name}.tx`)
+    );
+}
+
 export const keyMaterialProvider = new (class {
   // eslint-disable-next-line class-methods-use-this
   async lookupWellKnownKey(type: string, keyLocation: string): Promise<Buffer | undefined> {
@@ -359,6 +438,10 @@ export const keyMaterialProvider = new (class {
   }
 
   async lookupKey(keyLocation: string): Promise<ProvingKeyMaterial | undefined> {
+    const circuit = TestResource.circuitAt(keyLocation);
+    if (circuit !== undefined) {
+      return circuit;
+    }
     const [proverKey, verifierKey, ir] = await Promise.all([
       this.lookupWellKnownKey('prover', keyLocation),
       this.lookupWellKnownKey('verifier', keyLocation),
@@ -426,18 +509,3 @@ export const getNewUnshieldedOffer = (
     ],
     [new SignatureEnabled(signData(sampleSigningKey(), new Uint8Array(32)))]
   );
-
-export class TestResource {
-  static operationVerifierKey = (): Uint8Array => {
-    return loadBinaryFile('../resources/sample_vk.verifier');
-  };
-
-  /**
-   * A verifier key carrying the tag `verifier-key[v<keyVersion>]`. A key is
-   * parsed on first use, so the five bytes after the tag (a length, then four
-   * bytes) need not be a real key. The newest version reads its first four
-   * bytes as a count when it is loaded, so they are zero.
-   */
-  static taggedVerifierKey = (keyVersion: 6 | 7 | 8): Uint8Array =>
-    new Uint8Array([...new TextEncoder().encode(`midnight:verifier-key[v${keyVersion}]:`), 16, 0, 0, 0, 0]);
-}
