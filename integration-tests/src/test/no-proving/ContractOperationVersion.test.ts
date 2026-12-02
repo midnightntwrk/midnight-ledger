@@ -17,14 +17,17 @@ describe('Ledger API - ContractOperation', () => {
   /**
    * Test valid construction of ContractOperationVersion.
    *
-   * @given A version string 'v3' or 'v5'
+   * @given A version string 'v3', 'v4' or 'v5'
    * @when Creating a ContractOperationVersion
    * @then Should store version correctly and return uppercase string representation
    */
-  test.each(['v3', 'v5'] as const)('should construct ContractOperationVersion with valid version %s', (version) => {
-    const contractOperationVersion = new ContractOperationVersion(version);
+  test.each(['v3', 'v4', 'v5'] as const)(
+    'should construct ContractOperationVersion with valid version %s',
+    (version) => {
+      const contractOperationVersion = new ContractOperationVersion(version);
 
-    expect(contractOperationVersion.version).toEqual(version);
-    expect(contractOperationVersion.toString()).toEqual(version.toUpperCase());
-  });
+      expect(contractOperationVersion.version).toEqual(version);
+      expect(contractOperationVersion.toString()).toEqual(version.toUpperCase());
+    }
+  );
 });

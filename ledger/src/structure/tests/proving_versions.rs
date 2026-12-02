@@ -21,22 +21,26 @@
 
 use crate::construct::{ContractCallPrototype, PreTranscript, partition_transcripts};
 use crate::dust::{DUST_EXPECTED_FILES, DustResolver};
+use crate::error::MalformedTransaction;
 use crate::structure::{
     ContractDeploy, ContractOperationVersion as Version,
     ContractOperationVersionedVerifierKey as VersionedKey, INITIAL_PARAMETERS, MIN_PROOF_SIZE,
-    ProofVersioned, Transaction,
+    MaintenanceUpdate, ProofVersioned, Signature, SingleUpdate, Transaction,
 };
 use crate::test_utilities::{
-    PUBLIC_PARAMS, Resolver, TestState, circuits_of_every_ir_version, contract_operation,
+    PUBLIC_PARAMS, Resolver, TestState, Tx, circuits_of_every_ir_version, contract_operation,
     test_intents, tx_prove,
 };
 use crate::verify::WellFormedStrictness;
 use base_crypto::data_provider::{FetchMode, MidnightDataProvider, OutputMode};
 use base_crypto::rng::SplittableRng;
 use base_crypto::time::Timestamp;
+use coin_structure::contract::ContractAddress;
 use onchain_runtime::context::QueryContext;
 use onchain_runtime::ops::Op;
-use onchain_runtime::state::{ContractState, StateValue};
+use onchain_runtime::state::{
+    ContractMaintenanceAuthority, ContractOperation, ContractState, StateValue,
+};
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use serialize::Serializable;
@@ -67,6 +71,54 @@ fn resolver(circuits: Vec<(&'static str, ProvingKeyMaterial)>) -> Resolver {
             Box::pin(std::future::ready(Ok(found)))
         }),
     )
+}
+
+async fn prove_noop_call(
+    rng: &mut StdRng,
+    state: &TestState<InMemoryDB>,
+    resolver: &Resolver,
+    addr: ContractAddress,
+    op: ContractOperation,
+    key_location: &'static str,
+) -> Tx<Signature, InMemoryDB> {
+    let transcripts = partition_transcripts(
+        &[PreTranscript {
+            context: QueryContext::new(state.ledger.index(addr).unwrap().data, addr),
+            program: vec![Op::Noop { n: 1 }],
+            comm_comm: None,
+        }],
+        &INITIAL_PARAMETERS,
+    )
+    .expect("a one-noop transcript");
+    let call = ContractCallPrototype {
+        address: addr,
+        entry_point: b"call"[..].into(),
+        op,
+        guaranteed_public_transcript: transcripts[0].0.clone(),
+        fallible_public_transcript: transcripts[0].1.clone(),
+        private_transcript_outputs: Vec::new(),
+        input: ().into(),
+        output: ().into(),
+        communication_commitment_rand: rng.r#gen(),
+        key_location: KeyLocation(Cow::Borrowed(key_location)),
+        inner_proofs: Vec::new(),
+    };
+    tx_prove(
+        rng.split(),
+        &Transaction::from_intents(
+            "local-test",
+            test_intents(
+                rng,
+                vec![call],
+                Vec::new(),
+                Vec::new(),
+                Timestamp::from_secs(0),
+            ),
+        ),
+        resolver,
+    )
+    .await
+    .unwrap_or_else(|e| panic!("{key_location}: call proving: {e:?}"))
 }
 
 #[tokio::test]
@@ -111,44 +163,7 @@ async fn call_is_proven_for_every_ir_and_verifier_key_version() {
         .unwrap_or_else(|e| panic!("{name}: deploy proving: {e:?}"));
         state.assert_apply(&tx, strictness);
 
-        let transcripts = partition_transcripts(
-            &[PreTranscript {
-                context: QueryContext::new(state.ledger.index(addr).unwrap().data, addr),
-                program: vec![Op::Noop { n: 1 }],
-                comm_comm: None,
-            }],
-            &INITIAL_PARAMETERS,
-        )
-        .expect("a one-noop transcript");
-        let call = ContractCallPrototype {
-            address: addr,
-            entry_point: b"call"[..].into(),
-            op,
-            guaranteed_public_transcript: transcripts[0].0.clone(),
-            fallible_public_transcript: transcripts[0].1.clone(),
-            private_transcript_outputs: Vec::new(),
-            input: ().into(),
-            output: ().into(),
-            communication_commitment_rand: rng.r#gen(),
-            key_location: KeyLocation(Cow::Borrowed(name)),
-            inner_proofs: Vec::new(),
-        };
-        let tx = tx_prove(
-            rng.split(),
-            &Transaction::from_intents(
-                "local-test",
-                test_intents(
-                    &mut rng,
-                    vec![call],
-                    Vec::new(),
-                    Vec::new(),
-                    Timestamp::from_secs(0),
-                ),
-            ),
-            &resolver,
-        )
-        .await
-        .unwrap_or_else(|e| panic!("{name}: call proving: {e:?}"));
+        let tx = prove_noop_call(&mut rng, &state, &resolver, addr, op, name).await;
         proof_sizes.extend(tx.calls().map(|(_, call)| call.proof.serialized_size()));
         state.assert_apply(&tx, strictness);
     }
@@ -159,4 +174,92 @@ async fn call_is_proven_for_every_ir_and_verifier_key_version() {
     let sized =
         |n| ProofVersioned::V2(transient_crypto_2::proofs::Proof(vec![0; n])).serialized_size();
     assert_eq!(proof_sizes.iter().min(), Some(&sized(MIN_PROOF_SIZE)));
+}
+
+#[tokio::test]
+async fn call_is_proven_through_a_key_added_by_a_maintenance_update() {
+    const OLD: &str = "IR 3.1";
+    const NEW: &str = "IR 4.0";
+    let circuits = circuits_of_every_ir_version().await;
+    let new_key = circuits
+        .iter()
+        .find(|(name, _)| *name == NEW)
+        .map(|(_, material)| VersionedKey::from_tagged_key(&material.verifier_key))
+        .expect("the newer circuit")
+        .expect("a verifier key");
+    let resolver = resolver(circuits);
+    let mut rng = StdRng::seed_from_u64(0x42);
+    let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
+    let strictness = WellFormedStrictness {
+        enforce_balancing: false,
+        ..Default::default()
+    };
+
+    let deployed_op = contract_operation(&resolver, OLD).await;
+    let contract = ContractState::new(
+        StateValue::Null,
+        HashMap::new().insert(b"call"[..].into(), deployed_op.clone()),
+        ContractMaintenanceAuthority {
+            committee: vec![],
+            threshold: 0,
+            counter: 0,
+        },
+    );
+    let deploy = ContractDeploy::new(&mut rng, contract);
+    let addr = deploy.address();
+    let maintenance = |rng: &mut StdRng, updates, deploys| {
+        Transaction::from_intents(
+            "local-test",
+            test_intents(rng, Vec::new(), updates, deploys, Timestamp::from_secs(0)),
+        )
+    };
+    let tx = tx_prove(
+        rng.split(),
+        &maintenance(&mut rng, Vec::new(), vec![deploy]),
+        &resolver,
+    )
+    .await
+    .expect("deploy proving");
+    state.assert_apply(&tx, strictness);
+
+    let call_before_the_update =
+        prove_noop_call(&mut rng, &state, &resolver, addr, deployed_op, NEW).await;
+    assert!(matches!(
+        call_before_the_update.well_formed(&state.ledger, strictness, state.time),
+        Err(MalformedTransaction::VerifierKeyNotPresent { .. })
+    ));
+
+    let insert = SingleUpdate::VerifierKeyInsert(b"call"[..].into(), new_key);
+    let update = MaintenanceUpdate::new(addr, vec![insert], 0);
+    let tx = tx_prove(
+        rng.split(),
+        &maintenance(&mut rng, vec![update], Vec::new()),
+        &resolver,
+    )
+    .await
+    .expect("update proving");
+    state.assert_apply(&tx, strictness);
+
+    for key_location in [OLD, NEW] {
+        let contract = state.ledger.index(addr).expect("the contract");
+        let op = contract
+            .operations
+            .get(&b"call"[..].into())
+            .expect("the operation");
+        let tx = prove_noop_call(
+            &mut rng,
+            &state,
+            &resolver,
+            addr,
+            (*op).clone(),
+            key_location,
+        )
+        .await;
+        let (_, call) = tx.calls().next().expect("the call");
+        match (key_location, &call.proof) {
+            (OLD, ProofVersioned::V3(_)) | (NEW, ProofVersioned::V4(_)) => {}
+            (_, proof) => panic!("{key_location}: proven as {proof:?}"),
+        }
+        state.assert_apply(&tx, strictness);
+    }
 }
