@@ -89,8 +89,11 @@ describe('Ledger API - ContractCalls', () => {
     /** A `verifier-key[v8]` is its tag, a SCALE compact length, then a little-endian u32 accumulator count. */
     const accumulatorCount = (verifierKey: Uint8Array): number => {
       const body = Buffer.from(verifierKey).subarray('midnight:verifier-key[v8]:'.length);
-      const lengthBytes = [1, 2, 4][body[0] % 4];
-      return body.readUInt32LE(lengthBytes);
+      const mode = body[0] % 4;
+      if (mode === 3) {
+        throw new Error('verifier key length uses the SCALE compact big-integer mode, which this does not read');
+      }
+      return body.readUInt32LE([1, 2, 4][mode]);
     };
 
     const withLastProofByteFlipped = <S extends Signaturish, B extends Bindingish>(

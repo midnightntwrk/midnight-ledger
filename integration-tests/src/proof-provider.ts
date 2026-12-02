@@ -18,7 +18,6 @@ import {
   type PreProof,
   type PreBinding,
   type Proof,
-  type Binding,
   type SignatureEnabled,
   type ProvingKeyMaterial,
   type ProvingProvider,
@@ -35,7 +34,7 @@ import fs from 'fs';
 import path from 'path';
 import { Worker } from 'worker_threads';
 import { useWasmProving } from './config';
-import { TestResource } from './test-objects';
+import { isTestCircuit, TestResource } from './test-objects';
 
 export const cache = new Cache<string, Transaction<SignatureEnabled, Proof, PreBinding>>(256);
 let proofServerUrl: string = 'not started';
@@ -166,29 +165,22 @@ const proofServerRequest = async (endpoint: string, payload: Uint8Array): Promis
   return response.data;
 };
 
-// Mock proving only knows the built-in circuits, so the fee cross-check cannot cover test circuits.
-const mockProveIfBuiltin = (
-  tx: Transaction<SignatureEnabled, PreProof, PreBinding>
-): Transaction<SignatureEnabled, Proof, Binding> | undefined => {
-  try {
-    return tx.mockProve();
-  } catch (e) {
-    if (e instanceof Error && e.message.includes('non-builtin circuit')) {
-      return undefined;
-    }
-    throw e;
-  }
-};
-
 export const prove = async (
   tx: Transaction<SignatureEnabled, PreProof, PreBinding>
 ): Promise<Transaction<SignatureEnabled, Proof, PreBinding>> => {
-  let proven;
-  if (useWasmProving) {
-    proven = await tx.prove(wasmProverWorker, CostModel.initialCostModel());
-  } else {
-    proven = await tx.prove(serverProver, CostModel.initialCostModel());
-  }
+  // Mock proving only knows the built-in circuits, so the fee cross-check cannot cover test circuits.
+  let usesTestCircuit = false;
+  const prover: ProvingProvider = useWasmProving ? wasmProverWorker : serverProver;
+  const proven = await tx.prove(
+    {
+      ...prover,
+      prove: (serializedPreimage: Uint8Array, keyLocation: string, overwriteBindingInput?: bigint) => {
+        usesTestCircuit ||= isTestCircuit(keyLocation);
+        return prover.prove(serializedPreimage, keyLocation, overwriteBindingInput);
+      }
+    },
+    CostModel.initialCostModel()
+  );
   const bound = proven.bind();
   const errToUndefined = <T>(f: () => T): T | undefined => {
     try {
@@ -197,7 +189,7 @@ export const prove = async (
       return undefined;
     }
   };
-  const mockProven = mockProveIfBuiltin(tx);
+  const mockProven = usesTestCircuit ? undefined : tx.mockProve();
   const feesMock = errToUndefined(() => mockProven?.fees(LedgerParameters.initialParameters()));
   const feesBound = errToUndefined(() => bound.fees(LedgerParameters.initialParameters()));
   // There may be small amounts of drift because the real transaction's

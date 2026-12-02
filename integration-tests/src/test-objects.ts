@@ -55,8 +55,9 @@ import {
 } from '@midnightntwrk/ledger';
 import crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v4';
 import { generateHex, loadBinaryFile } from './test-utils.js';
 
@@ -354,10 +355,24 @@ const TEST_CIRCUITS = {
 
 export type TestCircuit = keyof typeof TEST_CIRCUITS;
 
-const isTestCircuit = (keyLocation: string): keyLocation is TestCircuit =>
+export const isTestCircuit = (keyLocation: string): keyLocation is TestCircuit =>
   Object.prototype.hasOwnProperty.call(TEST_CIRCUITS, keyLocation);
 
 const testCircuitCache = new Map<TestCircuit, ProvingKeyMaterial>();
+
+// This module runs from `src` under vitest and from `dist/src` in the WASM prover worker, so walk up
+// from it to the package root rather than depending on the working directory.
+const circuitsDir = (): string => {
+  let dir = path.dirname(fileURLToPath(import.meta.url));
+  while (!existsSync(path.join(dir, 'resources/circuits'))) {
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      throw new Error(`no resources/circuits above ${fileURLToPath(import.meta.url)}`);
+    }
+    dir = parent;
+  }
+  return path.join(dir, 'resources/circuits');
+};
 
 export class TestResource {
   static operationVerifierKey = (): Uint8Array => loadBinaryFile('../resources/sample_vk.verifier');
@@ -379,9 +394,8 @@ export class TestResource {
     if (cached !== undefined) {
       return cached;
     }
-    // Resolved from the package root, as the WASM prover worker loads this module from `dist`.
-    const read = (ext: string): Uint8Array =>
-      new Uint8Array(readFileSync(path.resolve(process.cwd(), 'resources/circuits', `${name}.${ext}`)));
+    const dir = circuitsDir();
+    const read = (ext: string): Uint8Array => new Uint8Array(readFileSync(path.join(dir, `${name}.${ext}`)));
     const material = { proverKey: read('prover'), verifierKey: read('verifier'), ir: read('bzkir') };
     testCircuitCache.set(name, material);
     return material;
