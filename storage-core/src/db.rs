@@ -1120,6 +1120,13 @@ mod tests {
         test_keys_and_children_match_objects(&mut db);
     }
 
+    #[cfg(all(feature = "gc-v1", feature = "parity-db"))]
+    #[test]
+    fn keys_and_children_match_objects_paritydb() {
+        let mut db = crate::db::ParityDb::<DefaultHasher>::default();
+        test_keys_and_children_match_objects(&mut db);
+    }
+
     #[cfg(all(feature = "gc-v1", feature = "sqlite"))]
     #[test]
     fn keys_and_children_match_objects_sqldb() {
