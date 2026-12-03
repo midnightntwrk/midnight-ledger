@@ -288,6 +288,9 @@ pub struct StorageBackend<D: DB> {
     /// Keys that have been `cache`d but not `uncached`. Used as additional,
     /// temporary GC roots.
     live_inserts: HashSet<ArenaHash<D::Hasher>>,
+    /// In-memory holds ([`Self::hold`]), counted per key. Each keeps its key like a live `cache`
+    /// does, without the arena tracking the key. Also temporary GC roots.
+    holds: HashMap<ArenaHash<D::Hasher>, u32>,
     /// Run-time stats to help with performance tuning.
     // Use interior mutability to allow updating stats in "pure" functions.
     stats: RefCell<StorageBackendStats>,
@@ -331,6 +334,7 @@ impl<D: DB> StorageBackend<D> {
             read_cache,
             write_cache: Cache::unbounded(),
             live_inserts: HashSet::new(),
+            holds: HashMap::new(),
             stats: RefCell::new(StorageBackendStats {
                 get_cache_hits: 0,
                 get_cache_misses: 0,
@@ -595,7 +599,14 @@ impl<D: DB> StorageBackend<D> {
             "a key can't be uncached more times than it was cached (0 or 1)"
         );
         self.live_inserts.remove(key);
+        if !self.holds.contains_key(key) {
+            self.forget(key);
+        }
+    }
 
+    /// `key` is of no further interest to the arena or a hold: drop it if it is a new object
+    /// nothing references, or mark it deletable once its references go (see [`Self::uncache`]).
+    fn forget(&mut self, key: &ArenaHash<D::Hasher>) {
         if let Some(value) = self.peek_from_memory(key).cloned() {
             match value {
                 // We need to remove `Create` values, since we don't want them to
@@ -624,6 +635,42 @@ impl<D: DB> StorageBackend<D> {
                 CacheValue::ReadAndUpdate { .. } => (),
                 CacheValue::Dummy => (),
             };
+        }
+    }
+
+    /// Hold `key` in memory: until the matching [`Self::release`], a new object under `key` is
+    /// kept in the write cache (and written by a flush) even when no `Sp` and no parent
+    /// references it any more, and `key` is a GC root of the incremental GC. Unlike
+    /// [`Self::persist`] this changes no root count, so nothing of the hold reaches the
+    /// database: a process that stops while holding leaves nothing behind.
+    ///
+    /// A hold taken before the object is cached keeps it once it is: the arena caches it as
+    /// usual. Holds count, like `persist`.
+    ///
+    /// Only with `layout-v2`: without it the root count is a reference count, and
+    /// [`Arena::hold_refs`](crate::arena::Arena::hold_refs) persists instead.
+    #[cfg(feature = "layout-v2")]
+    pub fn hold(&mut self, key: &ArenaHash<D::Hasher>) {
+        *self.holds.entry(key.clone()).or_insert(0) += 1;
+    }
+
+    /// Release a [`Self::hold`] on `key`.
+    ///
+    /// # Panics
+    ///
+    /// It's an error to release a key more times than it was held.
+    #[cfg(feature = "layout-v2")]
+    pub fn release(&mut self, key: &ArenaHash<D::Hasher>) {
+        let count = self
+            .holds
+            .get_mut(key)
+            .expect("a key can't be released more times than it was held");
+        *count -= 1;
+        if *count == 0 {
+            self.holds.remove(key);
+            if !self.live_inserts.contains(key) {
+                self.forget(key);
+            }
         }
     }
 
@@ -875,7 +922,7 @@ impl<D: DB> StorageBackend<D> {
     ) -> usize {
         let t0 = std::time::Instant::now();
         let culled = self.gc_state.run(
-            self.live_inserts.iter().cloned(),
+            self.live_inserts.iter().chain(self.holds.keys()).cloned(),
             || bound.saturating_sub(t0.elapsed()),
             &mut self.database,
             |key| {
@@ -899,7 +946,7 @@ impl<D: DB> StorageBackend<D> {
         remaining_budget: impl Fn() -> std::time::Duration,
     ) -> usize {
         let culled = self.gc_state.run(
-            self.live_inserts.iter().cloned(),
+            self.live_inserts.iter().chain(self.holds.keys()).cloned(),
             remaining_budget,
             &mut self.database,
             |key| {
@@ -1137,10 +1184,18 @@ impl<D: DB> StorageBackend<D> {
                         self.remove_from_memory(key);
                     }
                     RemoveWithChildren(obj) => {
-                        // Now we can finally delete `obj`, because it's no
-                        // longer referenced.
                         self.remove_from_memory(key);
-                        self.update_counts(&obj.children, Delta::new_ref_delta(-1));
+                        if cfg!(feature = "layout-v2")
+                            && (self.holds.contains_key(key) || self.live_inserts.contains(key))
+                        {
+                            // No longer referenced, but held, or cached again (a lazy `Sp`):
+                            // kept as a new object until that ends (`release`, `uncache`).
+                            self.cache_insert_new_key(key.clone(), CacheValue::Create { obj });
+                        } else {
+                            // Now we can finally delete `obj`, because it's no
+                            // longer referenced.
+                            self.update_counts(&obj.children, Delta::new_ref_delta(-1));
+                        }
                     }
                 }
             } else {
@@ -2290,5 +2345,128 @@ mod tests {
         let obj = backend.get(&key).cloned();
         assert!(obj.is_some());
         assert_eq!(obj.unwrap().data, bytes);
+    }
+}
+
+#[cfg(all(test, feature = "layout-v2", feature = "gc-v1"))]
+mod hold_tests {
+    use super::*;
+    use crate::db::InMemoryDB;
+    use crypto::digest::Digest;
+    use std::time::Duration;
+
+    type D = InMemoryDB;
+    type K = ArenaHash<<D as DB>::Hasher>;
+
+    fn key(i: u64) -> K {
+        let mut hasher = <D as DB>::Hasher::default();
+        hasher.update(i.to_le_bytes());
+        ArenaHash(hasher.finalize())
+    }
+
+    fn child(k: &K) -> Vec<ArenaKey<<D as DB>::Hasher>> {
+        vec![ArenaKey::Ref(k.clone())]
+    }
+
+    fn in_memory(b: &StorageBackend<D>, k: &K) -> bool {
+        b.peek_from_memory(k).and_then(|v| v.get_obj()).is_some()
+    }
+
+    fn on_disk(b: &StorageBackend<D>, k: &K) -> bool {
+        b.database.get_node(k).is_some()
+    }
+
+    fn full_gc(b: &mut StorageBackend<D>) {
+        for _ in 0..4 {
+            b.gc(Duration::from_secs(100));
+        }
+    }
+
+    /// The order `gc_rcmap` relies on: a new child referenced only by its new parent is held,
+    /// then the parent goes.
+    #[test]
+    fn a_hold_keeps_a_new_object_its_parent_no_longer_references() {
+        let mut b = StorageBackend::<D>::new(0, D::default());
+        let (c, p) = (key(1), key(2));
+        b.cache(c.clone(), vec![1], vec![]);
+        b.cache(p.clone(), vec![2], child(&c));
+        b.uncache(&c);
+        b.hold(&c);
+        b.uncache(&p);
+        assert!(
+            in_memory(&b, &c),
+            "kept while held, though nothing references it"
+        );
+        b.flush_all_changes_to_db();
+        assert!(on_disk(&b, &c), "and written by a flush");
+        assert!(!on_disk(&b, &p), "unlike its unreferenced parent");
+        b.release(&c);
+        assert!(b.get_roots().is_empty(), "a hold is no root count");
+    }
+
+    #[test]
+    fn a_released_new_object_nothing_references_is_dropped_unwritten() {
+        let mut b = StorageBackend::<D>::new(0, D::default());
+        let (c, p) = (key(1), key(2));
+        b.cache(c.clone(), vec![1], vec![]);
+        b.cache(p.clone(), vec![2], child(&c));
+        b.uncache(&c);
+        b.hold(&c);
+        b.uncache(&p);
+        b.release(&c);
+        assert!(!in_memory(&b, &c));
+        b.flush_all_changes_to_db();
+        assert!(!on_disk(&b, &c));
+    }
+
+    #[test]
+    fn a_hold_taken_before_the_object_is_cached_keeps_it() {
+        let mut b = StorageBackend::<D>::new(0, D::default());
+        let k = key(1);
+        b.hold(&k);
+        b.cache(k.clone(), vec![1], vec![]);
+        b.uncache(&k);
+        assert!(in_memory(&b, &k));
+        b.flush_all_changes_to_db();
+        assert!(on_disk(&b, &k));
+        b.release(&k);
+        assert!(b.get_roots().is_empty());
+    }
+
+    #[test]
+    fn holds_count() {
+        let mut b = StorageBackend::<D>::new(0, D::default());
+        let k = key(1);
+        b.cache(k.clone(), vec![1], vec![]);
+        b.hold(&k);
+        b.hold(&k);
+        b.uncache(&k);
+        b.release(&k);
+        assert!(in_memory(&b, &k), "one hold left");
+        b.release(&k);
+        assert!(!in_memory(&b, &k));
+    }
+
+    #[test]
+    fn a_held_key_is_a_gc_root_until_released() {
+        let mut b = StorageBackend::<D>::new(0, D::default());
+        let (c, p) = (key(1), key(2));
+        b.cache(c.clone(), vec![1], vec![]);
+        b.cache(p.clone(), vec![2], child(&c));
+        b.flush_all_changes_to_db();
+        b.uncache(&c);
+        b.hold(&p);
+        b.uncache(&p);
+        full_gc(&mut b);
+        assert!(
+            on_disk(&b, &p) && on_disk(&b, &c),
+            "a held key and its subtree survive"
+        );
+        b.release(&p);
+        full_gc(&mut b);
+        assert!(
+            !on_disk(&b, &p) && !on_disk(&b, &c),
+            "and are reclaimed once released"
+        );
     }
 }

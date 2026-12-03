@@ -56,7 +56,7 @@ impl<D: DB> ChildRef<D> {
     /// Creates a new reference
     pub fn new(child: ArenaKey<D::Hasher>) -> Self {
         // this *will* panic if `child` is not already allocated.
-        default_storage::<D>().with_backend(|b| child.refs().iter().for_each(|r| b.persist(r)));
+        default_storage::<D>().arena.hold_refs(&child);
         Self { child }
     }
 }
@@ -75,8 +75,7 @@ impl<D: DB> Clone for ChildRef<D> {
 
 impl<D: DB> Drop for ChildRef<D> {
     fn drop(&mut self) {
-        default_storage::<D>()
-            .with_backend(|b| self.child.refs().iter().for_each(|r| b.unpersist(r)));
+        default_storage::<D>().arena.release_refs(&self.child);
     }
 }
 
@@ -105,11 +104,9 @@ impl<D: DB> Storable<D> for ChildRef<D> {
         reader.read_to_end(&mut data)?;
         if children.len() == 1 && data.is_empty() {
             let child = children.pop().expect("must be present");
-            let mut sp: Sp<Opaque<D>, D> = loader.get(&child)?;
-            sp.persist();
-            let child_ref = Self::new(child);
-            sp.unpersist();
-            Ok(child_ref)
+            // Loaded so the child is allocated when the reference holds it.
+            let _child: Sp<Opaque<D>, D> = loader.get(&child)?;
+            Ok(Self::new(child))
         } else {
             Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
