@@ -1,8 +1,8 @@
-[**@midnight/ledger v1.0.2-rc.0**](README.md)
+[**@midnight/ledger v1.0.0-rc.0**](README.md)
 
 ***
 
-# @midnight/ledger v1.0.2-rc.0
+# @midnight/ledger v1.0.0-rc.0
 
 ## Classes
 
@@ -174,7 +174,6 @@
 - [communicationCommitmentRandomness](functions/communicationCommitmentRandomness.md)
 - [createCheckPayload](functions/createCheckPayload.md)
 - [createProvingPayload](functions/createProvingPayload.md)
-- [~~createProvingTransactionPayload~~](functions/createProvingTransactionPayload.md)
 - [createShieldedCoinInfo](functions/createShieldedCoinInfo.md)
 - [decodeCoinPublicKey](functions/decodeCoinPublicKey.md)
 - [decodeContractAddress](functions/decodeContractAddress.md)

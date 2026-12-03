@@ -1,4 +1,4 @@
-[**@midnight/ledger v1.0.2-rc.0**](../README.md)
+[**@midnight/ledger v1.0.0-rc.0**](../README.md)
 
 ***
 
@@ -12,7 +12,8 @@ function proofDataIntoSerializedPreimage(
    output, 
    public_transcript, 
    private_transcript_outputs, 
-   key_location?): Uint8Array;
+   key_location?, 
+   inner_proofs?): Uint8Array;
 ```
 
 Converts input, output, and transcript information into a proof preimage
@@ -43,6 +44,10 @@ proving machinery, for backwards-compatibility, if unset it defaults to
 ### key\_location?
 
 `string`
+
+### inner\_proofs?
+
+`Uint8Array`\<`ArrayBufferLike`\>[]
 
 ## Returns
 

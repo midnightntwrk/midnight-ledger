@@ -15,7 +15,7 @@ proving = ["dep:zkir_v4"]
 base-crypto = { version = "1.1.1", path = "../base-crypto", package = "midnight-base-crypto" }
 transient-crypto = { version = "4.0.0", path = "../transient-crypto", package = "midnight-transient-crypto" }
 anyhow = "^1.0.102"
-coin-structure = { version = "3.0.1", path = "../coin-structure", package = "midnight-coin-structure" }
+coin-structure = { version = "4.0.0", path = "../coin-structure", package = "midnight-coin-structure" }
 storage = { version = "4.0.0", path = "../storage", package = "midnight-storage" }
 serialize = { version = "1.2.1", path = "../serialize", package = "midnight-serialize" }
 midnight-onchain-runtime = { version = "5.0.0", path = "../onchain-runtime", package = "midnight-onchain-runtime", features = [ "vendored" ] }

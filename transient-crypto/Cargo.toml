@@ -24,7 +24,7 @@ test-utilities = []
 base-crypto = { version = "1.1.1", path = "../base-crypto", package = "midnight-base-crypto" }
 derive = { version = "1.1.0", path = "../base-crypto-derive", package = "midnight-base-crypto-derive" }
 serialize = { version = "1.2.1", path = "../serialize", package = "midnight-serialize" }
-storage-core = { version = "1.2.3", path = "../storage-core", package = "midnight-storage-core" }
+storage-core = { version = "1.3.0", path = "../storage-core", package = "midnight-storage-core" }
 
 ff = "^0.13.1"
 group = "^0.13.0"

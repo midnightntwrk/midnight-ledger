@@ -11,7 +11,7 @@ proptest = ["dep:proptest", "dep:proptest-derive", "coin-structure/proptest", "s
 public-internal-structure = []
 
 [dependencies]
-coin-structure = { version = "3.0.1", path = "../coin-structure", package = "midnight-coin-structure" }
+coin-structure = { version = "4.0.0", path = "../coin-structure", package = "midnight-coin-structure" }
 transient-crypto = { version = "4.0.0", path = "../transient-crypto", package = "midnight-transient-crypto" }
 transient-crypto-2 = { package = "midnight-transient-crypto", version = "^2.0.0" }
 transient-crypto-3 = { package = "midnight-transient-crypto", version = "^3.1.0" }
