@@ -14,10 +14,18 @@
 # together. Exposure is local only: it needs a database and -wal file written by an untrusted
 # party.
 # TODO: drop once storage-core and the node move to rusqlite 0.41.
+#
+# curve25519-dalek 4.1.3 is pulled in via midnight-curves 0.3; the fix (>= 5.1.0) is a semver
+# break that midnight-curves must take upstream. The bug is in Edwards/Ristretto scalar
+# multiplication on the AVX-512 backend, which 4.x only compiles on nightly. ZKIR never enables
+# the zk-stdlib curve25519 chip, and a verifier key that does only configures gates, with no
+# point arithmetic.
+# TODO: drop once midnight-curves moves to curve25519-dalek >= 5.1.
 [advisories]
 ignore = [
     "RUSTSEC-2026-0194", # quick-xml: quadratic duplicate attribute check
     "RUSTSEC-2026-0195", # quick-xml: unbounded namespace-declaration allocation
     "RUSTSEC-2026-0387", # crypto-bigint 0.5: timing variability in constant-time ops
     "RUSTSEC-2026-0459", # libsqlite3-sys < 0.39: uninitialized page-cache read via mismatched WAL
+    "RUSTSEC-2026-0620", # curve25519-dalek < 5.1: AVX-512 backend scalar-mul bug
 ]
