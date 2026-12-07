@@ -30,7 +30,7 @@ tracing = { version = "^0.1.41" }
 itertools = "^0.14.0"
 zeroize = "^1.8.0"
 
-zkir_v4 = { version = "4.0.0-rc.1", git = "https://github.com/midnightntwrk/midnight-zkir", tag = "zkir-4.0.0-rc.1", package = "midnight-zkir", optional = true }
+zkir_v4 = { version = "4.0.0-rc.2", git = "https://github.com/midnightntwrk/midnight-zkir", tag = "zkir-4.0.0-rc.2", package = "midnight-zkir", optional = true }
 
 fake = { version = "^2.10.0", features = ["derive"] }
 futures = { version = "^0.3.31" }

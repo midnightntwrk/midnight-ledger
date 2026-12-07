@@ -6,6 +6,10 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 
 ## Unreleased (Ledger 10)
 
+## Ledger 10.1.0.0-rc.1
+
+- chore: ZKIR v4, `midnight-zkir`, moves to `4.0.0-rc.2`, resolved from the `zkir-4.0.0-rc.2` git tag. An `inner_proof` instruction whose guard is off no longer takes a witness.
+
 ## Ledger 10.1.0.0-rc.0
 
 - breaking: `zswap::Input::new_contract_owned` and `zswap::Transient::new_from_contract_owned_output` take a `CoinInfo` instead of a `QualifiedCoinInfo`. A contract-owned coin's leaf is located in the tree by the coin's commitment, since the contract address that completes it is public. `Input::new_contract_owned` gains an optional `mt_index_hint`, checked against the leaf's hash, so a wrong hint falls back to the search. `OfferCreationFailed` gains `CommitmentNotInTree` for a coin the tree does not hold.

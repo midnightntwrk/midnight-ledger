@@ -3348,7 +3348,7 @@ dependencies = [
  "midnight-transient-crypto 4.0.0",
  "midnight-zkir 2.2.0",
  "midnight-zkir 3.2.1",
- "midnight-zkir 4.0.0-rc.1",
+ "midnight-zkir 4.0.0-rc.2",
  "midnight-zswap",
  "pastey",
  "pprof",
@@ -3369,7 +3369,7 @@ dependencies = [
 
 [[package]]
 name = "midnight-ledger-wasm-v10"
-version = "1.0.0-rc.0"
+version = "1.0.0-rc.1"
 dependencies = [
  "anyhow",
  "getrandom 0.2.17",
@@ -3499,7 +3499,7 @@ dependencies = [
 
 [[package]]
 name = "midnight-proof-server"
-version = "10.0.0-rc.0"
+version = "10.0.0-rc.1"
 dependencies = [
  "actix-cors",
  "actix-web",
@@ -3999,8 +3999,8 @@ dependencies = [
 
 [[package]]
 name = "midnight-zkir"
-version = "4.0.0-rc.1"
-source = "git+https://github.com/midnightntwrk/midnight-zkir?tag=zkir-4.0.0-rc.1#3ec876c0a311e4979536ae432d2c810e324ace64"
+version = "4.0.0-rc.2"
+source = "git+https://github.com/midnightntwrk/midnight-zkir?tag=zkir-4.0.0-rc.2#57039d9cb4648424f563197b07be89dd198df704"
 dependencies = [
  "anyhow",
  "const-hex",
@@ -4047,7 +4047,7 @@ dependencies = [
  "midnight-serialize",
  "midnight-storage",
  "midnight-transient-crypto 4.0.0",
- "midnight-zkir 4.0.0-rc.1",
+ "midnight-zkir 4.0.0-rc.2",
  "pastey",
  "rand 0.8.6",
  "rayon",
