@@ -26,7 +26,7 @@ import {
   parseCheckResult
 } from '@midnightntwrk/ledger';
 import { Cache } from 'cache-ts';
-import { type ChildProcess, exec /* , execSync */ } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'net';
 import axiosRetry from 'axios-retry';
 import axios from 'axios';
@@ -37,6 +37,7 @@ import { useWasmProving } from './config';
 import { isTestCircuit, TestResource } from './test-objects';
 
 export const cache = new Cache<string, Transaction<SignatureEnabled, Proof, PreBinding>>(256);
+const PROOF_SERVER_HOST = '127.0.0.1';
 let proofServerUrl: string = 'not started';
 
 let serverProcess: ChildProcess;
@@ -45,7 +46,7 @@ const findFreePort = (startPort: number): Promise<number> => {
   return new Promise((resolve, reject) => {
     const server = createServer();
 
-    server.listen(startPort, () => {
+    server.listen(startPort, PROOF_SERVER_HOST, () => {
       const address = server.address();
       const port = address && typeof address === 'object' ? address.port : null;
       if (port !== null) {
@@ -77,12 +78,12 @@ export const startProofServerBinary = async (
     throw new Error(`File does not exist: ${proofServerExec}`);
   }
   const portNumber = await findFreePort(Math.floor(Math.random() * (9300 - 6300 + 1)) + 6300);
-  proofServerUrl = `http://127.0.0.1:${portNumber}`;
+  proofServerUrl = `http://${PROOF_SERVER_HOST}:${portNumber}`;
   const command = `${proofServerExec} -p ${portNumber} ${serverParams}`;
   logger.info(`Launching: ${command}`);
 
   return new Promise((resolve, reject) => {
-    serverProcess = exec(command);
+    serverProcess = spawn(command, { shell: true });
 
     serverProcess.on('exit', (code, signal) => {
       const errorMessage = `[${serverProcess.pid}] Process exited with code: ${code}, signal: ${signal}`;
