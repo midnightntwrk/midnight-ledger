@@ -121,6 +121,7 @@ mod test_data {
 
     pub static RESOLVER: LazyLock<Resolver> = LazyLock::new(|| test_resolver("fallible"));
 
+    #[cfg_attr(feature = "gcp_cs", allow(dead_code))]
     pub fn create_unbalanced_zswap_tx(
         num_outputs: usize,
     ) -> Transaction<Signature, ProofPreimageMarker, PedersenRandomness, InMemoryDB> {
@@ -193,6 +194,7 @@ mod test_data {
     }
 
     #[allow(deprecated)]
+    #[cfg_attr(feature = "gcp_cs", allow(dead_code))]
     pub async fn serialize_zswap_body() -> Vec<u8> {
         use ledger::test_utilities::serialize_request_body;
         let tx = create_unbalanced_zswap_tx(1);
@@ -300,12 +302,17 @@ mod health_endpoints {
 mod prove_tx_endpoint {
     use super::common::*;
     use super::test_data::*;
-    use ledger::structure::{ProofMarker, Signature, Transaction};
     use rand::rngs::StdRng;
     use rand::{Rng, SeedableRng};
+    #[cfg(not(feature = "gcp_cs"))]
+    use ledger::structure::{ProofMarker, Signature, Transaction};
+    #[cfg(not(feature = "gcp_cs"))]
     use regex::Regex;
+    #[cfg(not(feature = "gcp_cs"))]
     use serialize::tagged_deserialize;
+    #[cfg(not(feature = "gcp_cs"))]
     use storage::db::InMemoryDB;
+    #[cfg(not(feature = "gcp_cs"))]
     use transient_crypto::commitment::PedersenRandomness;
 
     #[tokio::test]
@@ -336,8 +343,18 @@ mod prove_tx_endpoint {
         assert_eq!(response.status(), 400);
 
         let error_text = response.text().await.expect("Failed to get response text");
-        assert!(error_text.contains("expected header tag"));
-        assert!(error_text.contains(", got ''"));
+        #[cfg(not(feature = "gcp_cs"))]
+        {
+            assert!(error_text.contains("expected header tag"));
+            assert!(error_text.contains(", got ''"));
+        }
+        #[cfg(feature = "gcp_cs")]
+        {
+            assert!(
+                error_text.contains("client-public-key") || error_text.contains("encrypted"),
+                "unexpected error: {error_text}"
+            );
+        }
 
         stop_server(server).await;
     }
@@ -357,12 +374,23 @@ mod prove_tx_endpoint {
         assert_eq!(response.status(), 400);
 
         let error_text = response.text().await.expect("Failed to get response text");
-        assert!(error_text.contains("expected header tag"));
+        #[cfg(not(feature = "gcp_cs"))]
+        {
+            assert!(error_text.contains("expected header tag"));
+        }
+        #[cfg(feature = "gcp_cs")]
+        {
+            assert!(
+                error_text.contains("client-public-key") || error_text.contains("encrypted"),
+                "unexpected error: {error_text}"
+            );
+        }
 
         stop_server(server).await;
     }
 
     #[tokio::test]
+    #[cfg(not(feature = "gcp_cs"))]
     async fn proves_valid_transaction() {
         let server = start_server(DEFAULT_NUM_WORKERS, DEFAULT_JOB_LIMIT);
         let body = serialize_prove_tx_body().await;
@@ -390,6 +418,7 @@ mod prove_tx_endpoint {
     }
 
     #[tokio::test]
+    #[cfg(not(feature = "gcp_cs"))]
     async fn rejects_repeated_body() {
         let server = start_server(DEFAULT_NUM_WORKERS, DEFAULT_JOB_LIMIT);
         let body = serialize_prove_tx_body().await;
@@ -440,6 +469,7 @@ mod prove_tx_endpoint {
     }
 
     #[tokio::test]
+    #[cfg(not(feature = "gcp_cs"))]
     async fn handles_concurrent_requests() {
         let server = start_server(DEFAULT_NUM_WORKERS, 10);
         let body = serialize_prove_tx_body().await;
@@ -469,6 +499,7 @@ mod prove_tx_endpoint {
     }
 
     #[tokio::test]
+    #[cfg(not(feature = "gcp_cs"))]
     async fn health_check_works_under_load() {
         let server = start_server(DEFAULT_NUM_WORKERS, DEFAULT_JOB_LIMIT);
         let body = serialize_zswap_body().await;
@@ -499,6 +530,7 @@ mod prove_tx_endpoint {
     }
 }
 
+#[cfg(not(feature = "gcp_cs"))]
 mod ready_endpoint {
     use super::common::*;
     use super::test_data::*;
@@ -800,7 +832,9 @@ mod check_endpoint {
 mod prove_endpoint {
     use super::common::*;
     use super::test_data::create_zswap_output_proof_preimage;
-    use serialize::{tagged_deserialize, tagged_serialize};
+    use serialize::tagged_serialize;
+    #[cfg(not(feature = "gcp_cs"))]
+    use serialize::tagged_deserialize;
     use transient_crypto::proofs::ProvingKeyMaterial;
 
     #[tokio::test]
@@ -850,6 +884,7 @@ mod prove_endpoint {
     }
 
     #[tokio::test]
+    #[cfg(not(feature = "gcp_cs"))]
     async fn processes_valid_request() {
         let server = start_server(DEFAULT_NUM_WORKERS, DEFAULT_JOB_LIMIT);
 
@@ -884,6 +919,35 @@ mod prove_endpoint {
 
         let _proof: ledger::structure::ProofVersioned =
             tagged_deserialize(&bytes[..]).expect("Failed to deserialize proof");
+
+        stop_server(server).await;
+    }
+
+    #[tokio::test]
+    #[cfg(feature = "gcp_cs")]
+    async fn rejects_plaintext_when_encryption_required() {
+        let server = start_server(DEFAULT_NUM_WORKERS, DEFAULT_JOB_LIMIT);
+
+        let versioned_ppi = create_zswap_output_proof_preimage();
+        let data: Option<ProvingKeyMaterial> = None;
+        let binding_input: Option<transient_crypto::curve::Fr> = None;
+
+        let mut body = Vec::new();
+        tagged_serialize(&(versioned_ppi, data, binding_input), &mut body)
+            .expect("Failed to serialize prove request");
+
+        let response = HTTP_CLIENT
+            .post(format!("{}/prove", server.base_url()))
+            .body(body)
+            .send()
+            .await
+            .expect("Request failed");
+
+        assert_eq!(
+            response.status(),
+            400,
+            "gcp_cs builds must reject plaintext /prove"
+        );
 
         stop_server(server).await;
     }

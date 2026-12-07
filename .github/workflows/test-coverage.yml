@@ -68,7 +68,9 @@ jobs:
 
       - name: Check test coverage
         run: |
-          nix develop -c cargo test --workspace --all-features --verbose -- --nocapture --test-threads=1
+          # gcp_cs rejects plaintext prove requests; keep it out of --all-features.
+          nix develop -c cargo test --workspace --all-features --exclude midnight-proof-server --verbose -- --nocapture --test-threads=1
+          nix develop -c cargo test --package midnight-proof-server --verbose -- --nocapture --test-threads=1
 
       - name: Generate HTML report
         run: |
