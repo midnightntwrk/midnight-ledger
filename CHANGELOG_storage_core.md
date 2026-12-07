@@ -13,6 +13,7 @@
 - fix: `Sp::into_inner` no longer leaks an `sp_cache` entry each time it consumes the last reference to a value.
 - refactor: the `Arc` behind an `Sp` is private to a new `arena::slot` module, so it can no longer escape an `Sp` and leak its `sp_cache` entry. `Sp`'s size and layout are unchanged.
 - breaking: `test_helpers::read_sp_cache` returns `Option<Sp<T, D>>` instead of `Option<Arc<T>>`, as a bare `Arc` dropped last leaked its `sp_cache` entry.
+- fix: the incremental garbage collector keeps a completed mark when its time budget runs out before the first sweep batch, instead of discarding it and marking from scratch on the next call, which with short budgets could keep it from ever sweeping.
 
 ## Version `1.2.3`
 
