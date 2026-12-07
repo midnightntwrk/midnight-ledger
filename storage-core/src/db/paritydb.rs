@@ -415,6 +415,40 @@ impl<
         Vec<(ArenaHash<Self::Hasher>, OnDiskObject<Self::Hasher>)>,
         Option<Self::ScanResumeHandle>,
     ) {
+        self.scan_with(resume_from, batch_size, |k, v| {
+            (
+                k,
+                OnDiskObject::<Self::Hasher>::deserialize(&mut &v[..], 0)
+                    .expect("Failed to deserialize OnDiskObject"),
+            )
+        })
+    }
+
+    #[cfg(feature = "gc-v1")]
+    fn scan_keys(
+        &self,
+        resume_from: Option<Self::ScanResumeHandle>,
+        batch_size: usize,
+    ) -> (Vec<ArenaHash<Self::Hasher>>, Option<Self::ScanResumeHandle>) {
+        self.scan_with(resume_from, batch_size, |k, _| k)
+    }
+}
+
+#[cfg(feature = "gc-v1")]
+impl<
+    H: WellBehavedHasher,
+    D: Deref<Target = parity_db::Db> + Send + Sync + 'static,
+    const COLUMN_OFFSET: u8,
+> ParityDb<H, D, COLUMN_OFFSET>
+{
+    /// One batch of an ordered scan of the node column, mapping each key and raw value with `f`,
+    /// and the handle to resume after it.
+    fn scan_with<T>(
+        &self,
+        resume_from: Option<Vec<u8>>,
+        batch_size: usize,
+        f: impl Fn(ArenaHash<H>, Vec<u8>) -> T,
+    ) -> (Vec<T>, Option<Vec<u8>>) {
         let mut it = self
             .db
             .iter(COLUMN_OFFSET + NODE_COLUMN)
@@ -423,20 +457,18 @@ impl<
             it.seek(&handle).expect("Failed to seek db iterator");
         }
         let mut res = Vec::with_capacity(batch_size);
+        let mut last = None;
         for _ in 0..batch_size {
             if let Some((k, v)) = it.next().expect("Failed db iteration step") {
-                res.push((
-                    bytes_to_arena_key(k),
-                    OnDiskObject::<Self::Hasher>::deserialize(&mut &v[..], 0)
-                        .expect("Failed to deserialize OnDiskObject"),
-                ));
+                last = Some(k.clone());
+                res.push(f(bytes_to_arena_key(k), v));
             } else {
                 // We ran out, return
                 return (res, None);
             }
         }
-        let key = res.last().and_then(|(k, _)| {
-            let mut key = k.0.to_vec();
+        // Resume after the last key: the next key in order.
+        let key = last.and_then(|mut key| {
             let mut i = key.len() - 1;
             while i > 0 && key[i] == 0xff {
                 key[i] = 0x00;
