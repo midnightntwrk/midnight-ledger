@@ -6,7 +6,7 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 
 ## Unreleased (Ledger 10)
 
-## Ledger 10.1.0.0-rc.1
+## Proof server 10.0.0-rc.1
 
 - chore: ZKIR v4, `midnight-zkir`, moves to `4.0.0-rc.2`, resolved from the `zkir-4.0.0-rc.2` git tag. An `inner_proof` instruction whose guard is off no longer takes a witness.
 
