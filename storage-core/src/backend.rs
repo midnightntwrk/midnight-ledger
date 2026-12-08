@@ -1260,6 +1260,27 @@ impl<H: WellBehavedHasher> Deserializable for OnDiskObject<H> {
 }
 
 impl<H: WellBehavedHasher> OnDiskObject<H> {
+    /// Decodes an object that this storage wrote to its own database.
+    ///
+    /// Reads the same encoding as `Deserializable::deserialize`, but decodes
+    /// in-lined children with [`crate::arena::deserialize_stored_children`],
+    /// which doesn't apply the recursion limit. A stored object can
+    /// legitimately nest in-lined children deeper than that limit, and must
+    /// still be readable. `DB` implementations use this for every object they
+    /// read back; untrusted bytes must not go through it.
+    pub fn deserialize_stored(reader: &mut impl std::io::Read) -> std::io::Result<Self> {
+        let data = Deserializable::deserialize(reader, 0)?;
+        #[cfg(not(feature = "layout-v2"))]
+        let ref_count = Deserializable::deserialize(reader, 0)?;
+        let children = crate::arena::deserialize_stored_children(reader)?;
+        Ok(OnDiskObject {
+            data,
+            #[cfg(not(feature = "layout-v2"))]
+            ref_count,
+            children,
+        })
+    }
+
     #[cfg(not(feature = "layout-v2"))]
     /// Compute new obj with `delta.ref_delta` applied to `ref_count`.
     ///
