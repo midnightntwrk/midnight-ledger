@@ -3072,4 +3072,36 @@ mod tests {
             "both children deduplicate to the same leaf index"
         );
     }
+
+    #[cfg(feature = "layout-v2")]
+    #[test]
+    fn lazy_sp_keeps_unflushed_node_after_its_last_parent_goes() {
+        type BinTree = super::bin_tree::BinTree<DefaultDB>;
+        let arena = new_arena();
+
+        // A child and its parent, neither written yet. Unloading the parent drops the child's only
+        // `Sp`, so only the parent refers to it. Reading the child through the parent loads the
+        // parent again but leaves the child as a lazy `Sp`, a key whose object isn't loaded yet,
+        // and the parent goes at the end of the scope.
+        let child = arena.alloc(BinTree::new(1, None, None));
+        let child_key = child.hash();
+        let lazy_child = {
+            let mut parent = arena.alloc(BinTree::new(2, Some(child), None));
+            parent.unload();
+            parent.left.clone().expect("left child")
+        };
+        assert!(lazy_child.is_lazy());
+
+        // A new node that refers to the child, persisted and flushed, is written with its child.
+        let mut new_parent = arena.alloc(BinTree::new(3, Some(lazy_child), None));
+        new_parent.persist();
+        arena.with_backend(|backend| {
+            backend.flush_all_changes_to_db();
+            assert!(backend.database.get_node(&new_parent.hash()).is_some());
+            assert!(
+                backend.database.get_node(&child_key).is_some(),
+                "the new parent's child was never written"
+            );
+        });
+    }
 }
