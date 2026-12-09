@@ -603,7 +603,19 @@ impl<D: DB> StorageBackend<D> {
         };
         self.cache_insert_new_key(key, cache_value);
     }
+
+    /// Mark `key` as live without being given its object, until it is `uncache`d.
+    ///
+    /// Like [`Self::cache`], this keeps an unflushed object in memory while its key is live, even
+    /// if no parent references it any more. Otherwise it could be dropped before being written.
     pub(crate) fn cache_lazy(&mut self, key: ArenaHash<D::Hasher>) {
+        use CacheValue::*;
+        if let Some(value @ CreateAndDelete { .. }) = self.write_cache.peek_mut(&key) {
+            let CreateAndDelete { obj, delta } = std::mem::replace(value, Dummy) else {
+                unreachable!("the value matched CreateAndDelete above");
+            };
+            *value = CreateAndUpdate { obj, delta };
+        }
         self.live_inserts.insert(key);
     }
 
@@ -2595,6 +2607,57 @@ mod ref_count_tests {
         backend::{StorageBackend, raw_node::RawNode},
         db::{DB, InMemoryDB},
     };
+
+    #[test]
+    fn lazily_cached_unflushed_object_survives_losing_its_last_parent() {
+        let mut backend = StorageBackend::new(100, InMemoryDB::<DefaultHasher>::default());
+        // A child and its parent, neither written yet. Uncaching the child leaves it in memory
+        // only because its parent refers to it.
+        let child = RawNode::new(&[1], 0, vec![]);
+        child.cache_into_backend(&mut backend);
+        let parent = RawNode::new(&[2], 0, vec![&child]);
+        parent.cache_into_backend(&mut backend);
+        backend.uncache(&child.key);
+
+        // Cache the child lazily, then uncache its parent. The child is cached again, so it must
+        // stay in memory for any node that refers to it later.
+        backend.cache_lazy(child.key.clone());
+        backend.uncache(&parent.key);
+        let new_parent = RawNode::new(&[3], 0, vec![&child]);
+        new_parent.cache_into_backend(&mut backend);
+        backend.uncache(&child.key);
+
+        // Flushing writes the new node and the child it refers to.
+        backend.flush_all_changes_to_db();
+        assert!(backend.database.get_node(&new_parent.key).is_some());
+        assert!(
+            backend.database.get_node(&child.key).is_some(),
+            "the new parent's child was never written"
+        );
+    }
+
+    #[test]
+    fn lazily_cached_unflushed_object_is_released_once_unused() {
+        let mut backend = StorageBackend::new(100, InMemoryDB::<DefaultHasher>::default());
+        // A child and its parent, neither written yet. Uncaching the child leaves it in memory
+        // only because its parent refers to it.
+        let child = RawNode::new(&[1], 0, vec![]);
+        child.cache_into_backend(&mut backend);
+        let parent = RawNode::new(&[2], 0, vec![&child]);
+        parent.cache_into_backend(&mut backend);
+        backend.uncache(&child.key);
+
+        // Cache the child lazily, then uncache its parent and the child, which nothing else
+        // refers to: neither stays in memory, and flushing writes neither.
+        backend.cache_lazy(child.key.clone());
+        backend.uncache(&parent.key);
+        backend.uncache(&child.key);
+        assert!(backend.peek_from_memory(&child.key).is_none());
+        assert!(backend.peek_from_memory(&parent.key).is_none());
+        backend.flush_all_changes_to_db();
+        assert!(backend.database.get_node(&child.key).is_none());
+        assert!(backend.database.get_node(&parent.key).is_none());
+    }
 
     #[test]
     fn new_parent_over_stored_children_writes_only_the_parent() {
