@@ -1343,6 +1343,18 @@ impl<H: WellBehavedHasher> OnDiskObject<H> {
         }
     }
 
+    /// The object with payload `data` and `children`, for a backend that stores the two apart and
+    /// so need not serialize or parse the payload together with the children.
+    #[cfg(feature = "layout-v2")]
+    pub fn new(data: Vec<u8>, children: Vec<ArenaKey<H>>) -> Self {
+        Self { data, children }
+    }
+
+    /// The object's payload: its own data, without its children.
+    pub fn data(&self) -> &[u8] {
+        &self.data
+    }
+
     /// Return the size in bytes of this object.
     pub fn size(&self) -> usize {
         let data_size = self.data.len();
@@ -2356,6 +2368,46 @@ mod tests {
         let obj = backend.get(&key).cloned();
         assert!(obj.is_some());
         assert_eq!(obj.unwrap().data, bytes);
+    }
+
+    #[cfg(feature = "layout-v2")]
+    #[test]
+    fn object_built_from_its_parts_serializes_as_the_object() {
+        use crate::{DefaultHasher, arena::DirectChildNode};
+
+        let reference = |byte| ArenaKey::Ref(ArenaHash::<DefaultHasher>::_from_bytes(&[byte]));
+        let bytes = |object: &OnDiskObject<DefaultHasher>| {
+            let mut bytes = Vec::new();
+            object.serialize(&mut bytes).unwrap();
+            bytes
+        };
+        // A leaf, a node with children by reference, and a node with an inlined child that has a
+        // child by reference of its own, each serialized and parsed back before being taken apart.
+        let cases = [
+            OnDiskObject {
+                data: vec![1],
+                children: vec![],
+            },
+            OnDiskObject {
+                data: vec![2, 3],
+                children: vec![reference(4), reference(5)],
+            },
+            OnDiskObject {
+                data: vec![6],
+                children: vec![
+                    ArenaKey::Direct(DirectChildNode::new(vec![7, 8], vec![reference(9)])),
+                    reference(10),
+                ],
+            },
+        ];
+        for object in cases {
+            let serialized = bytes(&object);
+            let parsed =
+                OnDiskObject::<DefaultHasher>::deserialize(&mut serialized.as_slice(), 0).unwrap();
+            let built = OnDiskObject::new(parsed.data().to_vec(), parsed.children.clone());
+            assert_eq!(built, object);
+            assert_eq!(bytes(&built), serialized);
+        }
     }
 }
 
