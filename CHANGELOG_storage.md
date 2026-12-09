@@ -5,6 +5,11 @@
 - feat: with `public-internal-structure`, expose
   `merkle_patricia_trie::canonical_extension`, which builds the canonical
   extension chain above a node. The ledger 9 to 10 state translation uses it.
+- fix: with `storage-core`'s `layout-v2`, `ChildRef` keeps the nodes it references
+  through `Arena::hold_refs` instead of persisting them. A root count is a durable GC
+  root there, so every live `ChildRef` was written to disk as a root at each flush,
+  and a process stopped before its drop was flushed left that root for good. With
+  `layout-v1` it still persists.
 
 ## Version `4.0.0`
 

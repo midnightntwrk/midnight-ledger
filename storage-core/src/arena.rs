@@ -739,6 +739,37 @@ impl<D: DB> Arena<D> {
         Sp::<T, D>::from_arena(self, key, max_depth)
     }
 
+    /// Keep the stored nodes `key` refers to in the back-end until the matching
+    /// [`Self::release_refs`], without loading them: for a reference to them that the back-end
+    /// does not see, such as one inside an inlined node.
+    ///
+    /// With `layout-v2` this is an in-memory hold (`StorageBackend::hold`): a new node stays in
+    /// the back-end until a flush writes it and is a GC root meanwhile, and no root count
+    /// changes, so nothing of the hold reaches the database. Without `layout-v2` a root count is
+    /// a reference count, and this persists them, as references did before.
+    pub fn hold_refs(&self, key: &ArenaKey<D::Hasher>) {
+        self.with_backend(|backend| {
+            for r in key.refs() {
+                #[cfg(feature = "layout-v2")]
+                backend.hold(r);
+                #[cfg(not(feature = "layout-v2"))]
+                backend.persist(r);
+            }
+        });
+    }
+
+    /// Release a [`Self::hold_refs`] of `key`.
+    pub fn release_refs(&self, key: &ArenaKey<D::Hasher>) {
+        self.with_backend(|backend| {
+            for r in key.refs() {
+                #[cfg(feature = "layout-v2")]
+                backend.release(r);
+                #[cfg(not(feature = "layout-v2"))]
+                backend.unpersist(r);
+            }
+        });
+    }
+
     /// Retrieves the child keys of a given key.
     pub fn children(
         &self,

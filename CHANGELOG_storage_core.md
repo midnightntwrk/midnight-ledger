@@ -9,6 +9,11 @@
 - perf: flushing all changes moves the pending writes out of the write cache rather than cloning them and clearing it.
 - fix: a failed `Sp::downcast` no longer leaks a metadata reference count for its root, which kept the key out of reach of the garbage collector.
 - fix: `gc_weak_pointer` now keys the `sp_cache` lookup by the concrete type of the held value, so entries are removed when the last strong reference is dropped via an upcast `Sp<dyn Any + Send + Sync>`, fixing a weak-pointer leak
+- feat: `Arena::hold_refs` / `Arena::release_refs` keep the nodes a key refers to in the
+  back-end without loading them. With `layout-v2` this is an in-memory hold
+  (`StorageBackend::hold` / `release`): it keeps a new node until a flush writes it and
+  is a GC root meanwhile, but changes no root count, so nothing of it reaches the
+  database. Without `layout-v2` it persists, as before.
 - feat: expose `StorageBackend::get_root_count`, the exact per-key GC-root count including pending in-memory updates, so a reader can check after loading a state that a root still reaches it
 - fix: `Sp::into_inner` no longer leaks an `sp_cache` entry each time it consumes the last reference to a value.
 - refactor: the `Arc` behind an `Sp` is private to a new `arena::slot` module, so it can no longer escape an `Sp` and leak its `sp_cache` entry. `Sp`'s size and layout are unchanged.
