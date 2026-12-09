@@ -255,3 +255,163 @@ fn deep_in_lined_node_reads_back_from_a_cold_parity_db() {
         assert!(beyond_recursion_limit(deepest));
     });
 }
+
+/// Random child lists, encoded without the arena so any shape can be tested:
+/// several children per node, references mixed with in-lined nodes, and
+/// in-lined nesting both within and beyond the recursion limit.
+mod random_child_lists {
+    use super::*;
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::sample::Index;
+
+    /// A key as it's encoded in a stored node's child list.
+    #[derive(Clone, Debug)]
+    enum Key {
+        Ref([u8; 32]),
+        Direct(Vec<u8>, Vec<Key>),
+    }
+
+    impl Key {
+        fn encode(&self, out: &mut Vec<u8>) {
+            match self {
+                Key::Ref(hash) => {
+                    0u8.serialize(out).unwrap();
+                    out.extend_from_slice(hash);
+                }
+                Key::Direct(data, children) => {
+                    1u8.serialize(out).unwrap();
+                    data.serialize(out).unwrap();
+                    encode_into(children, out);
+                }
+            }
+        }
+
+        /// How deeply in-lined nodes nest, counting this one.
+        fn depth(&self) -> usize {
+            match self {
+                Key::Ref(_) => 0,
+                Key::Direct(_, children) => 1 + list_depth(children),
+            }
+        }
+    }
+
+    fn encode_into(keys: &[Key], out: &mut Vec<u8>) {
+        (keys.len() as u32).serialize(out).unwrap();
+        for key in keys {
+            key.encode(out);
+        }
+    }
+
+    fn encode(keys: &[Key]) -> Vec<u8> {
+        let mut out = Vec::new();
+        encode_into(keys, &mut out);
+        out
+    }
+
+    fn list_depth(keys: &[Key]) -> usize {
+        keys.iter().map(Key::depth).max().unwrap_or(0)
+    }
+
+    fn reencode(keys: &[ArenaKey<Hasher>]) -> Vec<u8> {
+        let mut out = Vec::new();
+        keys.to_vec().serialize(&mut out).unwrap();
+        out
+    }
+
+    fn data() -> impl Strategy<Value = Vec<u8>> {
+        vec(any::<u8>(), 0..6)
+    }
+
+    fn leaf() -> impl Strategy<Value = Key> {
+        prop_oneof![
+            any::<[u8; 32]>().prop_map(Key::Ref),
+            data().prop_map(|d| Key::Direct(d, vec![])),
+        ]
+    }
+
+    /// Shallow trees with up to 4 children per node.
+    fn bushy() -> BoxedStrategy<Key> {
+        leaf()
+            .prop_recursive(6, 48, 4, |inner| {
+                (data(), vec(inner, 0..4)).prop_map(|(d, c)| Key::Direct(d, c))
+            })
+            .boxed()
+    }
+
+    /// A spine of up to 300 nested in-lined nodes, with shallow siblings
+    /// before and after it at each level.
+    fn deep() -> BoxedStrategy<Key> {
+        (
+            leaf(),
+            vec((data(), vec(leaf(), 0..3), any::<Index>()), 0..300),
+        )
+            .prop_map(|(bottom, levels)| {
+                let mut key = bottom;
+                for (data, mut siblings, at) in levels {
+                    siblings.insert(at.index(siblings.len() + 1), key);
+                    key = Key::Direct(data, siblings);
+                }
+                key
+            })
+            .boxed()
+    }
+
+    fn child_list() -> impl Strategy<Value = Vec<Key>> {
+        vec(prop_oneof![bushy(), deep()], 0..4)
+    }
+
+    proptest! {
+        /// The stored decoder reads every child list back exactly. Where the
+        /// bounded decoder also succeeds, the two agree, and the bounded
+        /// decoder still fails exactly where it did.
+        #[test]
+        fn stored_decoder_matches_the_bounded_decoder(keys in child_list()) {
+            let bytes = encode(&keys);
+            let depth = list_depth(&keys);
+
+            let stored = deserialize_stored_children::<Hasher>(&mut &bytes[..])
+                .unwrap_or_else(|e| panic!("depth {depth}: {e}"));
+            prop_assert_eq!(reencode(&stored), bytes.clone());
+
+            let bounded = Vec::<ArenaKey<Hasher>>::deserialize(&mut &bytes[..], 0);
+            prop_assert_eq!(bounded.is_ok(), 2 * depth < serialize::RECURSION_LIMIT as usize, "depth {}", depth);
+            if let Ok(bounded) = bounded {
+                prop_assert_eq!(reencode(&bounded), bytes);
+                prop_assert_eq!(bounded.len(), stored.len());
+                for (b, s) in bounded.iter().zip(&stored) {
+                    prop_assert_eq!(b.hash(), s.hash());
+                    prop_assert_eq!(b.serialized_size(), s.serialized_size());
+                }
+            }
+        }
+
+        /// Every strict prefix of an encoding is rejected.
+        #[test]
+        fn stored_decoder_rejects_truncated_child_lists(keys in child_list(), cut in any::<Index>()) {
+            let bytes = encode(&keys);
+            let cut = cut.index(bytes.len());
+            prop_assert!(deserialize_stored_children::<Hasher>(&mut &bytes[..cut]).is_err());
+        }
+
+        /// On corrupted input the stored decoder doesn't panic, and it accepts
+        /// whatever the bounded decoder accepts, with the same result.
+        #[test]
+        fn stored_decoder_agrees_on_corrupted_child_lists(
+            keys in child_list(),
+            at in any::<Index>(),
+            byte in any::<u8>(),
+        ) {
+            let mut bytes = encode(&keys);
+            if !bytes.is_empty() {
+                let i = at.index(bytes.len());
+                bytes[i] = byte;
+            }
+            let stored = deserialize_stored_children::<Hasher>(&mut &bytes[..]);
+            if let Ok(bounded) = Vec::<ArenaKey<Hasher>>::deserialize(&mut &bytes[..], 0) {
+                let stored = stored.expect("stored decoder rejected what the bounded one accepted");
+                prop_assert_eq!(reencode(&stored), reencode(&bounded));
+            }
+        }
+    }
+}
