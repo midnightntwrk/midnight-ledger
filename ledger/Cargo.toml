@@ -79,3 +79,7 @@ hex = "^0.4.3"
 [[bench]]
 name = "benchmarking"
 harness = false
+
+[[example]]
+name = "issuer_guard"
+required-features = ["proving"]
