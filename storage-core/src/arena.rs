@@ -322,6 +322,74 @@ impl<H: WellBehavedHasher> From<ArenaHash<H>> for ArenaKey<H> {
     }
 }
 
+/// Decodes a `Vec<ArenaKey>` that this storage wrote to its own database,
+/// without applying [`serialize::RECURSION_LIMIT`].
+///
+/// Reads exactly the encoding of `<Vec<ArenaKey<H>> as Serializable>`, and
+/// returns the same value as its `Deserializable` implementation whenever that
+/// succeeds. The difference is depth: in-lining is bounded by size
+/// ([`crate::storable::SMALL_OBJECT_LIMIT`]), not by depth, so a stored node
+/// can legitimately hold in-lined children nested deeper than the recursion
+/// limit allows. This decoder walks them with an explicit stack instead of
+/// recursion, so it needs no limit to stay off the call stack.
+///
+/// Only use this for bytes this storage wrote itself. Untrusted input must keep
+/// going through the bounded `Deserializable` implementations and the
+/// `IrLoader` checks. This must also stay separate from
+/// `<ArenaKey as Deserializable>`: other code relies on that implementation's
+/// exact behaviour, including where it fails.
+pub fn deserialize_stored_children<H: WellBehavedHasher>(
+    reader: &mut impl io::Read,
+) -> io::Result<Vec<ArenaKey<H>>> {
+    let len = u32::deserialize(reader, 0)?;
+    let mut keys = Vec::new();
+    for _ in 0..len {
+        keys.push(deserialize_stored_key(reader)?);
+    }
+    Ok(keys)
+}
+
+/// Decodes one `ArenaKey` iteratively. See [`deserialize_stored_children`].
+fn deserialize_stored_key<H: WellBehavedHasher>(
+    reader: &mut impl io::Read,
+) -> io::Result<ArenaKey<H>> {
+    // In-lined nodes whose children are still being read: the node's data, the
+    // children read so far, and how many are still missing.
+    let mut unfinished: Vec<(Vec<u8>, Vec<ArenaKey<H>>, usize)> = Vec::new();
+    loop {
+        let mut completed = match u8::deserialize(reader, 0)? {
+            0 => Some(ArenaKey::Ref(ArenaHash::deserialize(reader, 0)?)),
+            1 => {
+                let data = Vec::<u8>::deserialize(reader, 0)?;
+                let missing = u32::deserialize(reader, 0)? as usize;
+                if missing == 0 {
+                    Some(ArenaKey::Direct(DirectChildNode::new(data, vec![])))
+                } else {
+                    unfinished.push((data, Vec::new(), missing));
+                    None
+                }
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "unrecognised discriminant",
+                ));
+            }
+        };
+        while let Some(key) = completed.take() {
+            let Some((data, mut children, missing)) = unfinished.pop() else {
+                return Ok(key);
+            };
+            children.push(key);
+            if missing == 1 {
+                completed = Some(ArenaKey::Direct(DirectChildNode::new(data, children)));
+            } else {
+                unfinished.push((data, children, missing - 1));
+            }
+        }
+    }
+}
+
 impl<H: WellBehavedHasher> Distribution<ArenaKey<H>> for Standard {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> ArenaKey<H> {
         ArenaKey::Ref(rng.r#gen())

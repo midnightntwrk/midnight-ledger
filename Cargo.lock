@@ -3182,7 +3182,7 @@ dependencies = [
  "midnight-base-crypto",
  "midnight-coin-structure",
  "midnight-serialize",
- "midnight-storage-core 1.2.4",
+ "midnight-storage-core 1.2.5",
  "midnight-transient-crypto 3.1.1",
  "pastey",
  "proptest",
@@ -3281,7 +3281,7 @@ dependencies = [
  "midnight-onchain-vm",
  "midnight-serialize",
  "midnight-storage",
- "midnight-storage-core 1.2.4",
+ "midnight-storage-core 1.2.5",
  "midnight-transient-crypto 2.2.1",
  "midnight-transient-crypto 3.1.1",
  "midnight-zkir 2.2.0",
@@ -3563,7 +3563,7 @@ dependencies = [
  "midnight-onchain-state",
  "midnight-serialize",
  "midnight-storage",
- "midnight-storage-core 1.2.4",
+ "midnight-storage-core 1.2.5",
  "os_pipe",
  "parking_lot",
  "pastey",
@@ -3607,7 +3607,7 @@ dependencies = [
 
 [[package]]
 name = "midnight-storage-core"
-version = "1.2.4"
+version = "1.2.5"
 dependencies = [
  "archery",
  "criterion",
@@ -3622,7 +3622,7 @@ dependencies = [
  "lru",
  "midnight-base-crypto",
  "midnight-serialize",
- "midnight-storage-core 1.2.4",
+ "midnight-storage-core 1.2.5",
  "midnight-storage-macros 1.0.1",
  "parity-db",
  "parking_lot",
@@ -3648,7 +3648,7 @@ dependencies = [
  "derive-where",
  "midnight-serialize",
  "midnight-serialize-macros 1.0.0",
- "midnight-storage-core 1.2.4",
+ "midnight-storage-core 1.2.5",
  "pastey",
  "proc-macro2",
  "proptest",
@@ -3727,7 +3727,7 @@ dependencies = [
  "midnight-curves 0.3.1",
  "midnight-proofs 0.8.2",
  "midnight-serialize",
- "midnight-storage-core 1.2.4",
+ "midnight-storage-core 1.2.5",
  "midnight-transient-crypto 3.1.1",
  "midnight-zk-stdlib 2.4.0",
  "pastey",
@@ -5383,10 +5383,11 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.149"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
+ "foldhash 0.2.0",
  "indexmap 2.14.0",
  "itoa",
  "memchr",
