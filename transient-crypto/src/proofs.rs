@@ -448,6 +448,61 @@ impl Deserializable for VerifierKey {
     }
 }
 
+/// Parses and validates a verifier key from untrusted bytes.
+///
+/// Contract verifier keys come from transactions, but `midnight-proofs` and
+/// `midnight-zk-stdlib` assert or index out of bounds on some malformed keys
+/// instead of returning an error, both while reading a key and later while
+/// verifying against it. Keys are parsed on the calling thread, so a panic
+/// while reading is caught and returned as an error here. Keys that read
+/// cleanly but would panic during verification are rejected by checking
+/// their structure, as verification may run on other threads (e.g. rayon
+/// workers in batch verification), where a panic cannot be contained.
+fn parse_verifier_key(data: &[u8]) -> Result<MidnightVK, VerifyingError> {
+    // The message is part of the error's `Display`, not a source in its chain:
+    // callers such as the ledger's `InvalidProof` print it with `{}`, which
+    // shows only the outermost message.
+    let (vk, unread) = std::panic::catch_unwind(|| {
+        let mut slice = data;
+        let vk = MidnightVK::read(&mut slice, SerdeFormat::Processed);
+        (vk, slice.len())
+    })
+    .map_err(|payload| {
+        anyhow::anyhow!(
+            "malformed verifier key: panicked while reading: {}",
+            panic_message(&*payload)
+        )
+    })?;
+    let vk = vk.map_err(|e| anyhow::anyhow!("problem reading the verifier key: {e}"))?;
+    // Reject keys with unconsumed trailing bytes: two encodings must not map
+    // to the same key, and the trailing bytes would otherwise survive in the
+    // preserved-original serialization.
+    if unread != 0 {
+        return Err(anyhow::anyhow!("trailing bytes after verifier key"));
+    }
+    // `VerifyingKey::read_from_cs` takes the number of fixed commitments from
+    // the key without checking it against the constraint system, and
+    // verification indexes the commitments by the constraint system's columns.
+    let fixed_commitments = vk.vk().fixed_commitments().len();
+    let fixed_columns = vk.vk().cs().num_fixed_columns();
+    if fixed_commitments != fixed_columns {
+        return Err(anyhow::anyhow!(
+            "verifier key has {fixed_commitments} fixed commitments, but its circuit has {fixed_columns} fixed columns"
+        ));
+    }
+    Ok(vk)
+}
+
+/// The message a panic was raised with, if it was raised with one (`panic!`
+/// with a literal yields a `&str`, with formatting a `String`).
+fn panic_message(payload: &(dyn Any + Send)) -> &str {
+    payload
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("<non-string panic payload>")
+}
+
 #[derive(Clone)]
 struct DummyRelation;
 
@@ -527,11 +582,18 @@ impl VerifierKey {
         Ok(())
     }
 
-    // warning! This grabs the lock! Make sure to drop the result before re-running!
+    /// Locks the inner state. Every write to it is a single assignment, so it is
+    /// consistent even if a holder of the lock panicked, and a poisoned lock is
+    /// recovered rather than propagated to every clone of the key.
+    fn lock(&self) -> std::sync::MutexGuard<'_, InnerVerifierKey> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[allow(dead_code)] // Some features don't try to initialize
     pub(crate) fn force_init(&self) -> Result<MidnightVK, VerifyingError> {
-        let mut mutex = self.0.lock().expect("mutex is not poisoned");
-        let data = match &*mutex {
+        let data = match &*self.lock() {
             InnerVerifierKey::Initialized(key, _) => {
                 return Ok(key.clone());
             }
@@ -540,21 +602,28 @@ impl VerifierKey {
             }
             InnerVerifierKey::Uninitialized(data) => data.clone(),
         };
-        let mut slice: &[u8] = &data;
-        let vk = MidnightVK::read(&mut slice, SerdeFormat::Processed)
-            .map_err(|_| anyhow::anyhow!("problem reading the verifier key"))?;
-        // Reject keys with unconsumed trailing bytes: two encodings must not map
-        // to the same key, and the trailing bytes would otherwise survive in the
-        // preserved-original serialization.
-        if !slice.is_empty() {
-            return Err(anyhow::anyhow!("trailing bytes after verifier key"));
+        // Parse without holding the lock, so that a failure cannot leave it
+        // poisoned for every clone of this key.
+        let parsed = parse_verifier_key(&data);
+        let mut state = self.lock();
+        match (&*state, parsed) {
+            // Another clone finished first; parsing is deterministic, so its
+            // result is the same as ours.
+            (InnerVerifierKey::Initialized(key, _), _) => Ok(key.clone()),
+            (InnerVerifierKey::Invalid(_), _) => Err(anyhow::anyhow!("known invalid verifier key")),
+            (InnerVerifierKey::Uninitialized(_), Ok(vk)) => {
+                *state = InnerVerifierKey::Initialized(vk.clone(), data);
+                Ok(vk)
+            }
+            (InnerVerifierKey::Uninitialized(_), Err(e)) => {
+                *state = InnerVerifierKey::Invalid(data);
+                Err(e)
+            }
         }
-        *mutex = InnerVerifierKey::Initialized(vk.clone(), data);
-        Ok(vk)
     }
 
     fn inner_serialize<W: std::io::Write>(&self, mut writer: W) -> std::io::Result<()> {
-        match &*self.0.lock().expect("mutex is not poisoned") {
+        match &*self.lock() {
             InnerVerifierKey::Uninitialized(data) | InnerVerifierKey::Invalid(data) => {
                 writer.write_all(data)
             }
