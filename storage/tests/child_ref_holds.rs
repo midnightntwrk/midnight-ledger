@@ -52,6 +52,16 @@ fn in_backend(k: &ArenaHash<H>) -> bool {
     default_storage::<D>().arena.children(k).is_ok()
 }
 
+/// The root count of `k`, pending updates included: what the next flush writes to disk.
+/// A `ChildRef` must add none, or a stop while it lives leaves a durable GC root.
+fn root_count(k: &ArenaHash<H>) -> Option<u32> {
+    default_storage::<D>().with_backend(|b| b.get_roots().get(k).copied())
+}
+
+fn assert_no_root(k: &ArenaHash<H>) {
+    assert_eq!(root_count(k), None, "a ChildRef must add no GC root");
+}
+
 fn rf(k: &ArenaHash<H>) -> ArenaKey<H> {
     ArenaKey::Ref(k.clone())
 }
@@ -69,6 +79,7 @@ fn keeps_a_child_that_has_a_live_sp() {
     drop(x);
     drop(c_p);
     assert!(in_backend(&kx), "X must stay while ChildRef(X) lives");
+    assert_no_root(&kx);
     drop(c_x);
 }
 
@@ -86,9 +97,11 @@ fn keeps_a_new_child_whose_sps_and_parent_are_gone() {
         in_backend(&kp) && in_backend(&kx),
         "P held by its ChildRef, X by P"
     );
+    assert_no_root(&kp);
     let c_x = ChildRef::<D>::new(rf(&kx));
     drop(c_p);
     assert!(in_backend(&kx), "X must stay while ChildRef(X) lives");
+    assert_no_root(&kx);
     drop(c_x);
 }
 
@@ -106,11 +119,16 @@ fn keeps_a_child_allocated_after_the_reference() {
     );
     drop(x);
     assert!(in_backend(&kx), "and stay while ChildRef(X) lives");
+    assert_no_root(&kx);
     drop(c_x);
 }
 
 fn roots(sp: &Sp<Node>) -> BTreeSet<ArenaKey<H>> {
     [sp.as_child()].into_iter().collect()
+}
+
+fn hashes(sps: &[&Sp<Node>]) -> Vec<ArenaHash<H>> {
+    sps.iter().map(|sp| sp.hash().clone()).collect()
 }
 
 fn step(k: &RcMap<D>, r: &BTreeSet<ArenaKey<H>>, limit: usize) -> RcMap<D> {
@@ -131,6 +149,7 @@ fn rcmap_gc_step_by_step_on_unwritten_state() {
     let rz = roots(&z);
     let k1 = step(&k0, &rz, 0);
     drop(k0);
+    let chain = hashes(&[&a, &b, &c, &d, &z]);
     drop((a, b, c, d));
     let mut k = k1;
     for _ in 0..6 {
@@ -138,6 +157,7 @@ fn rcmap_gc_step_by_step_on_unwritten_state() {
         drop(k);
         k = next;
     }
+    chain.iter().for_each(assert_no_root);
 }
 
 /// As above, but like a ledger: each new `RcMap` is put under a stored holder node before the
@@ -169,12 +189,14 @@ fn rcmap_gc_step_by_step_under_a_stored_holder() {
     };
     let mut h = hold(step(&k0, &rz, 0));
     drop(k0);
+    let chain = hashes(&[&a, &b, &c, &d, &z]);
     drop((a, b, c, d));
     for _ in 0..6 {
         let next = hold(step(&h.rc, &rz, 1));
         drop(h);
         h = next;
     }
+    chain.iter().for_each(assert_no_root);
 }
 
 /// As above, but the previous holder is dropped before the next one is allocated.
@@ -196,12 +218,14 @@ fn rcmap_gc_step_by_step_with_the_holder_dropped_first() {
     };
     let mut h = hold(step(&k0, &rz, 0));
     drop(k0);
+    let chain = hashes(&[&a, &b, &c, &d, &z]);
     drop((a, b, c, d));
     for _ in 0..6 {
         let rc = step(&h.rc, &rz, 1);
         drop(h);
         h = hold(rc);
     }
+    chain.iter().for_each(assert_no_root);
 }
 
 /// Like a transaction with several calls: several collection steps on plain `RcMap`s between
@@ -225,6 +249,11 @@ fn rcmap_gc_several_steps_between_holders() {
         })
     };
     let mut h = hold(step(&k0, &rz, 0));
+    let keys: Vec<ArenaHash<H>> = chain
+        .iter()
+        .chain([&z])
+        .map(|sp| sp.hash().clone())
+        .collect();
     drop(k0);
     drop(top);
     drop(chain);
@@ -238,4 +267,5 @@ fn rcmap_gc_several_steps_between_holders() {
         drop(h);
         h = next;
     }
+    keys.iter().for_each(assert_no_root);
 }
