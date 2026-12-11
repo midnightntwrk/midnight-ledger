@@ -29,7 +29,7 @@ set -euo pipefail
 
 : "${EMBARGO_GIT_TOKEN:?set EMBARGO_GIT_TOKEN to github.token}"
 
-repo="github.com/shieldedtech/embargo-2026-11-midnight-ledger"
+repo="github.com/shieldedtech/embargo-2026-12-midnight-ledger"
 echo "::add-mask::${EMBARGO_GIT_TOKEN}"
 {
     echo "GIT_CONFIG_COUNT=1"

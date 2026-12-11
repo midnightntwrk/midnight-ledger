@@ -72,7 +72,7 @@ midnight-serialize = { path = "serialize" }
 midnight-transient-crypto = { path = "transient-crypto" }
 # transient-crypto 2.x, used as `transient-crypto-old` to verify V2 contract
 # proofs, with the CRY-1 verifier-key fix (2.2.1).
-midnight-transient-crypto-v2 = { git = "https://github.com/shieldedtech/embargo-2026-11-midnight-ledger.git", tag = "transient-crypto-2.2.1-rc.0", package = "midnight-transient-crypto" }
+midnight-transient-crypto-v2 = { git = "https://github.com/shieldedtech/embargo-2026-12-midnight-ledger.git", tag = "transient-crypto-2.2.1-rc.0", package = "midnight-transient-crypto" }
 
 [workspace.metadata.spellcheck]
 config = ".spellcheck/cargo-spellcheck.toml"

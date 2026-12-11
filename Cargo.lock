@@ -3673,7 +3673,7 @@ dependencies = [
 [[package]]
 name = "midnight-transient-crypto"
 version = "2.2.1"
-source = "git+https://github.com/shieldedtech/embargo-2026-11-midnight-ledger.git?tag=transient-crypto-2.2.1-rc.0#9b01705b359f7e9e20bed71f8bbbfa9c0aeb4305"
+source = "git+https://github.com/shieldedtech/embargo-2026-12-midnight-ledger.git?tag=transient-crypto-2.2.1-rc.0#d3be970ef067a53cc78c81281fda99d6637ab075"
 dependencies = [
  "anyhow",
  "blake2b_simd",
