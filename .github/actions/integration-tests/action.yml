@@ -49,12 +49,6 @@ runs:
       shell: bash
       run: .github/scripts/configure-cargo.sh
 
-    - name: Allow fetching the embargo repository
-      shell: bash
-      run: .github/scripts/allow-embargo-git-fetch.sh
-      env:
-        EMBARGO_GIT_TOKEN: ${{ github.token }}
-
     - name: Cache dependencies
       uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4
 

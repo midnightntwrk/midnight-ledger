@@ -3673,7 +3673,8 @@ dependencies = [
 [[package]]
 name = "midnight-transient-crypto"
 version = "2.2.1"
-source = "git+https://github.com/shieldedtech/embargo-2026-12-midnight-ledger.git?tag=transient-crypto-2.2.1-rc.0#d3be970ef067a53cc78c81281fda99d6637ab075"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9056afbe57a4ea21f34fbb7499032e7d3673cdc20bb643893b8f7ed309214896"
 dependencies = [
  "anyhow",
  "blake2b_simd",
