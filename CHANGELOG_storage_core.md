@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## Version `1.2.5`
+
+- fix: nodes read back from the database decode without the recursion limit.
+  In-lining is bounded by size, not depth, so a stored node can nest in-lined
+  children deeper than `serialize::RECURSION_LIMIT`; reading such a node back
+  failed, and `ParityDb::get_node` panicked. `ParityDb` and `SqlDB` now decode
+  stored nodes with `OnDiskObject::deserialize_stored` and
+  `arena::deserialize_stored_children`, which walk in-lined children with an
+  explicit stack. The bounded `<ArenaKey as Deserializable>` implementation is
+  unchanged.
+
+## Version `1.2.4`
+
+- security: decoding a storage graph (`Arena::deserialize_sp`) does work
+  linear in its size. `IrLoader` keeps each node it decodes, keyed by the hash
+  of its wire encoding, instead of looking repeat references up in the arena's
+  `Sp` cache, which keys values by their canonical encoding and so missed for
+  nodes not in normal form, re-decoding shared subgraphs once per reference.
+  A by-reference node whose re-encoding differs from its wire encoding is now
+  rejected as soon as it is decoded.
 - fix: a failed `Sp::downcast` no longer leaks a metadata reference count for its root, which kept the key out of reach of the garbage collector.
 - fix: `gc_weak_pointer` now keys the `sp_cache` lookup by the concrete type of the held value, so entries are removed when the last strong reference is dropped via an upcast `Sp<dyn Any + Send + Sync>`, fixing a weak-pointer leak
 - feat: expose `StorageBackend::get_root_count`, the exact per-key GC-root count including pending in-memory updates, so a reader can check after loading a state that a root still reaches it

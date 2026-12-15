@@ -322,6 +322,74 @@ impl<H: WellBehavedHasher> From<ArenaHash<H>> for ArenaKey<H> {
     }
 }
 
+/// Decodes a `Vec<ArenaKey>` that this storage wrote to its own database,
+/// without applying [`serialize::RECURSION_LIMIT`].
+///
+/// Reads exactly the encoding of `<Vec<ArenaKey<H>> as Serializable>`, and
+/// returns the same value as its `Deserializable` implementation whenever that
+/// succeeds. The difference is depth: in-lining is bounded by size
+/// ([`crate::storable::SMALL_OBJECT_LIMIT`]), not by depth, so a stored node
+/// can legitimately hold in-lined children nested deeper than the recursion
+/// limit allows. This decoder walks them with an explicit stack instead of
+/// recursion, so it needs no limit to stay off the call stack.
+///
+/// Only use this for bytes this storage wrote itself. Untrusted input must keep
+/// going through the bounded `Deserializable` implementations and the
+/// `IrLoader` checks. This must also stay separate from
+/// `<ArenaKey as Deserializable>`: other code relies on that implementation's
+/// exact behaviour, including where it fails.
+pub fn deserialize_stored_children<H: WellBehavedHasher>(
+    reader: &mut impl io::Read,
+) -> io::Result<Vec<ArenaKey<H>>> {
+    let len = u32::deserialize(reader, 0)?;
+    let mut keys = Vec::new();
+    for _ in 0..len {
+        keys.push(deserialize_stored_key(reader)?);
+    }
+    Ok(keys)
+}
+
+/// Decodes one `ArenaKey` iteratively. See [`deserialize_stored_children`].
+fn deserialize_stored_key<H: WellBehavedHasher>(
+    reader: &mut impl io::Read,
+) -> io::Result<ArenaKey<H>> {
+    // In-lined nodes whose children are still being read: the node's data, the
+    // children read so far, and how many are still missing.
+    let mut unfinished: Vec<(Vec<u8>, Vec<ArenaKey<H>>, usize)> = Vec::new();
+    loop {
+        let mut completed = match u8::deserialize(reader, 0)? {
+            0 => Some(ArenaKey::Ref(ArenaHash::deserialize(reader, 0)?)),
+            1 => {
+                let data = Vec::<u8>::deserialize(reader, 0)?;
+                let missing = u32::deserialize(reader, 0)? as usize;
+                if missing == 0 {
+                    Some(ArenaKey::Direct(DirectChildNode::new(data, vec![])))
+                } else {
+                    unfinished.push((data, Vec::new(), missing));
+                    None
+                }
+            }
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "unrecognised discriminant",
+                ));
+            }
+        };
+        while let Some(key) = completed.take() {
+            let Some((data, mut children, missing)) = unfinished.pop() else {
+                return Ok(key);
+            };
+            children.push(key);
+            if missing == 1 {
+                completed = Some(ArenaKey::Direct(DirectChildNode::new(data, children)));
+            } else {
+                unfinished.push((data, children, missing - 1));
+            }
+        }
+    }
+}
+
 impl<H: WellBehavedHasher> Distribution<ArenaKey<H>> for Standard {
     fn sample<R: Rng + ?Sized>(&self, rng: &mut R) -> ArenaKey<H> {
         ArenaKey::Ref(rng.r#gen())
@@ -680,34 +748,6 @@ impl<D: DB> Arena<D> {
     /// Returns the number of unique elements stored in the Arena
     pub fn size(&self) -> usize {
         self.lock_metadata().borrow().len()
-    }
-
-    /// Try to build an eager Sp from the Sp cache, returning `None` if the
-    /// needed object is not available.
-    fn get_from_cache<T: Storable<D>>(&self, key: &ArenaHash<D::Hasher>) -> Option<Sp<T, D>> {
-        // Hold the metadata lock so we can hold the Sp cache lock while calling
-        // Sp::eager, which itself acquires the metadata lock. We need to be
-        // careful to avoid a race where someone else clears our arc from the Sp
-        // cache before we're able to call Sp::eager, which takes care of
-        // updating the metadata.
-        //
-        // Mistakes have been made in the past:
-        // https://github.com/midnightntwrk/midnight-ledger-prototype/pull/401
-        let _metadata_lock = self.lock_metadata();
-        let sp_cache_lock = self.lock_sp_cache();
-        self.read_sp_cache_locked::<T>(&sp_cache_lock, key)
-            .map(|arc| {
-                // The only caller, `IrLoader::get`, reaches here for a child it was handed
-                // as `Ref(key)`, so that is the child repr to return. `arc.as_child()` is
-                // not a substitute: a cached Arc may represent as `Direct` (e.g. a small
-                // node cached by `into_tracked`), which would make the result depend on
-                // local cache state. It also re-serializes and re-hashes the whole node --
-                // O(node size) on *every* cache hit, which is quadratic when one node is
-                // referenced many times (the fan-in that makes a bounded-size payload do
-                // unbounded reconstruction work).
-                let child_repr = ArenaKey::Ref(key.clone());
-                Sp::eager(self.clone(), key.clone(), arc, child_repr)
-            })
     }
 
     /// Get a pointer into the arena.
@@ -1109,10 +1149,9 @@ impl<D: DB> Loader<D> for BackendLoader<'_, D> {
     }
 }
 
-/// Memo table for in-lined values deserialized by a single [`IrLoader`],
-/// holding erased `Sp<T, D>`s and their heights, keyed by (hash,
-/// `TypeId::of::<T>()`).
-type InlineMemo<D> =
+/// Memo table for values deserialized by a single [`IrLoader`], holding erased
+/// `Sp<T, D>`s and their heights, keyed by (hash, `TypeId::of::<T>()`).
+type DecodeMemo<D> =
     Rc<RefCell<HashMap<DynTypedArenaHash<<D as DB>::Hasher>, (Box<dyn Any + Send + Sync>, u32)>>>;
 
 /// A `Loader` that uses `IntermediateRepr` objects to get the binary data for
@@ -1141,7 +1180,15 @@ pub(crate) struct IrLoader<'a, D: DB> {
     /// so far: one more than the greatest height of any child it has loaded
     /// through [`Loader::get`], or zero if it has loaded none.
     height: Cell<u32>,
-    /// The keys we've already deserialized once, with their heights.
+    /// The by-reference values we've already deserialized once, with their
+    /// heights, keyed by the hash of their *wire* encoding.
+    ///
+    /// This must hold the decoded `Sp` itself, not merely record that the key
+    /// was seen: the arena's `Sp` cache keys a value by the hash of its
+    /// *canonical* re-encoding, which differs from the wire hash for
+    /// non-normal-form input (e.g. trailing bytes), and does not hold in-lined
+    /// values at all. Relying on it would re-decode a shared node at every
+    /// reference, which is exponential in the depth of the graph.
     ///
     /// The height of a value is the length of its longest chain of
     /// descendants, counting shared children once per path. A memoized value
@@ -1149,14 +1196,10 @@ pub(crate) struct IrLoader<'a, D: DB> {
     /// checked against the remaining recursion budget instead: otherwise a
     /// graph that shares nodes could be first visited along short paths, and
     /// yet decode to a value arbitrarily deeper than `RECURSION_LIMIT`.
-    visited: Rc<RefCell<HashMap<DynTypedArenaHash<D::Hasher>, u32>>>,
+    visited: DecodeMemo<D>,
     /// The in-lined ([`ArenaKey::Direct`]) values we've already deserialized
     /// once.
-    ///
-    /// In-lined values get their own memo table because, unlike by-reference
-    /// values, they are not tracked in the arena's `Sp` cache (see
-    /// `Arena::alloc`), so `Arena::get_from_cache` can never recover them.
-    inlined: InlineMemo<D>,
+    inlined: DecodeMemo<D>,
     key_to_child_repr: Rc<HashMap<ArenaHash<D::Hasher>, ArenaKey<D::Hasher>>>,
     invariant_memos: Rc<RefCell<InvariantMemos<D>>>,
 }
@@ -1289,20 +1332,19 @@ impl<D: DB> Loader<D> for IrLoader<'_, D> {
             ArenaKey::Ref(key) => key,
         };
 
-        // If we've visited this key before, then try to get it from the cache.
-        let visited_height = self.visited.borrow().get(&typed_key).copied();
-        if let Some(height) = visited_height {
-            // In a sane world we could assume that the Sp cache contained any
-            // values we've already deserialized, but in theory someone could
-            // implement a malicious/stupid `Storable::from_binary_repr` that
-            // calls `Loader::get` and then `drop`s the result, before calling
-            // `Loader::get` again on the same key. So, instead, we just keep
-            // our own cache for the duration of this `IrLoader`.
-            if let Some(sp) = self.arena.get_from_cache::<T>(key) {
-                assert!(!sp.is_lazy(), "BUG: IrLoader MUST return strict sps");
-                self.reuse_height(height)?;
-                return Ok(sp);
-            }
+        // If we've deserialized this key before, reuse that value. Every key is
+        // thus deserialized at most once per type, bounding the work by the
+        // size of the input. See the docs on `visited` for why this must not
+        // go through the arena's `Sp` cache.
+        let memoized = self
+            .visited
+            .borrow()
+            .get(&typed_key)
+            .and_then(|(sp, height)| Some((sp.downcast_ref::<Sp<T, D>>()?.clone(), *height)));
+        if let Some((sp, height)) = memoized {
+            assert!(!sp.is_lazy(), "BUG: IrLoader MUST return strict sps");
+            self.reuse_height(height)?;
+            return Ok(sp);
         }
 
         // Otherwise, deserialize Sp from the IRs.
@@ -1321,9 +1363,23 @@ impl<D: DB> Loader<D> for IrLoader<'_, D> {
             &loader,
         )?);
         assert!(!sp.is_lazy(), "BUG: IrLoader MUST return strict sps");
+        // Reject a node whose canonical re-encoding differs from its wire
+        // encoding (e.g. trailing bytes, surplus children) as soon as it is
+        // decoded. Such a graph would fail the final normal-form check in
+        // `Arena::deserialize_sp` anyway, since the node's parent re-encodes to
+        // reference a different child hash; this only fails it before any
+        // further work is done on its behalf.
+        if sp.hash() != *key {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "storage graph node not in normal form",
+            ));
+        }
         let height = loader.height.get();
         self.record_child_height(height);
-        self.visited.borrow_mut().insert(typed_key, height);
+        self.visited
+            .borrow_mut()
+            .insert(typed_key, (Box::new(sp.clone()), height));
         Ok(sp)
     }
 
@@ -2350,6 +2406,75 @@ mod tests {
             calls < references,
             "deserialize made {calls} hash() calls for {references} references to a shared \
              node; expected O(unique nodes). A quadratic re-hash has regressed."
+        );
+    }
+
+    /// A node in a fan-out chain: each level references the level below it
+    /// several times. Used by the non-normal-form deserialize regression test.
+    #[derive(Clone, Storable)]
+    #[tag = "decode-fanout-node"]
+    struct FanOutNode {
+        id: u64,
+        children: Vec<Sp<FanOutNode>>,
+    }
+
+    /// Regression guard: deserializing a graph whose nodes are *not* in normal
+    /// form must still decode each unique node O(1) times, not once per
+    /// reference.
+    ///
+    /// Trailing bytes after the data a node's decoder reads make its wire
+    /// encoding (and hash) differ from its canonical re-encoding. The arena's
+    /// `Sp` cache keys values by their canonical hash, so a loader that looked
+    /// repeat references up there (by wire hash) always missed, and re-decoded
+    /// the shared subgraph at every reference: `FANOUT^DEPTH` decodes from a
+    /// payload of `DEPTH` nodes. The input must be rejected at the first
+    /// non-normal-form node, and after at most linear work.
+    #[test]
+    fn deserialize_non_normal_form_fanout_is_not_exponential() {
+        const FANOUT: usize = 16;
+        const DEPTH: u64 = 5;
+
+        let arena = &default_storage::<DefaultDB>().arena;
+        let mut cur = arena.alloc(FanOutNode {
+            id: 0,
+            children: vec![],
+        });
+        for id in 1..=DEPTH {
+            cur = arena.alloc(FanOutNode {
+                id,
+                children: vec![cur.clone(); FANOUT],
+            });
+        }
+        let mut nodes = cur.serialize_to_node_list();
+        assert_eq!(nodes.nodes.len() as u64, DEPTH + 1);
+        // Trailing bytes: ignored by the decoder, and large enough to make every
+        // node by-reference on the wire, while it is in-lined canonically.
+        for node in nodes.nodes.iter_mut() {
+            node.data
+                .extend(std::iter::repeat_n(0xAA, SMALL_OBJECT_LIMIT));
+        }
+        let mut bytes = Vec::new();
+        Serializable::serialize(&nodes, &mut bytes).expect("serialize");
+
+        HASH_CALLS.with(|c| c.set(0));
+        let res = arena.deserialize_sp::<FanOutNode, _>(&mut &bytes[..], 0);
+        let calls = HASH_CALLS.with(|c| c.get());
+
+        let err = res.err().expect("non-normal-form input must be rejected");
+        assert!(
+            err.to_string()
+                .contains("storage graph node not in normal form"),
+            "unexpected error: {err}"
+        );
+        // Exponential re-decoding makes over FANOUT^(DEPTH-1) = 65536 calls. Linear
+        // work is a small constant per node and per reference.
+        let bound = 16 * (DEPTH as usize + 1) * FANOUT;
+        assert!(
+            calls < bound,
+            "deserialize made {calls} hash() calls for {} unique nodes; expected \
+             O(nodes + references). Shared non-normal-form nodes are being re-decoded \
+             per reference.",
+            DEPTH + 1
         );
     }
 

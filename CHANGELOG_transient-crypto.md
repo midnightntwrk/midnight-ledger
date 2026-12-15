@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## Version `3.1.1`
+
+- security: `VerifierKey` rejects malformed keys with an error instead of
+  panicking. A key is parsed with its mutex released, so a failed parse can no
+  longer poison it for every clone; panics raised by `midnight-proofs` or
+  `midnight-zk-stdlib` while reading a key are caught; and a key whose number
+  of fixed commitments differs from its circuit's fixed columns is rejected,
+  as it would otherwise panic during verification. A key that fails to parse
+  is remembered as invalid.
+- note: catching those panics requires the final binary to be built with
+  `panic = "unwind"` (Cargo's default). Under `panic = "abort"`, a malformed
+  key aborts the process instead of being rejected with an error.
+
 ## Version `3.1.0`
 
 - feat: add `PureGeneratorPedersen::smallest_representable`, for bounding
