@@ -1110,7 +1110,14 @@ impl<A: Storable<D>, D: DB> MerkleTree<A, D> {
         &self,
         update: &MerkleTreeCollapsedUpdate,
     ) -> Result<Self, InvalidUpdate> {
-        let segments = MerkleTreeCollapsedUpdate::step_sizes(update.start, update.end + 1);
+        if update.end < update.start {
+            return Err(InvalidUpdate::EndBeforeStart(update.start, update.end));
+        }
+        let end = update
+            .end
+            .checked_add(1)
+            .ok_or(InvalidUpdate::EndOutOfTree(update.end))?;
+        let segments = MerkleTreeCollapsedUpdate::step_sizes(update.start, end);
         if segments.len() != update.hashes.len() {
             return Err(InvalidUpdate::WrongNumberOfSegments(
                 segments.len(),
@@ -1668,6 +1675,16 @@ mod tests {
             .unwrap()
             .rehash();
         assert_eq!(t.root(), t2.root());
+    }
+
+    #[test]
+    fn apply_collapsed_update_rejects_start_after_end() {
+        let malformed = MerkleTreeCollapsedUpdate {
+            start: 1,
+            end: 0,
+            hashes: Vec::new(),
+        };
+        assert!(new_mt::<()>(6).apply_collapsed_update(&malformed).is_err());
     }
 
     #[test]
