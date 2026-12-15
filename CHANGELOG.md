@@ -6,6 +6,8 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 
 ## Unreleased
 
+- fix: `ledger` depends on `zswap` without its default features, so building `ledger` without `proof-verifying` now also leaves out zswap's proof checks, as the feature's forwarding to `zswap/proof-verifying` intended. This changes behaviour for a consumer that builds `ledger` with `default-features = false` and has no `zswap` dependency of its own with default features: zswap's proof checks are no longer compiled in.
+- fix: `zswap::verify::with_outputs` no longer needs `proof-verifying`. It builds no proof, and `ledger`'s DUST spend construction uses it, so `ledger` did not compile once zswap's `proof-verifying` was off.
 - fix: proof-server image passes trailing `docker run` arguments to the server (`docker run <image> -v` now works; previously the `bash -c` entrypoint silently dropped them). The old `midnight-proof-server ...` command forms still work.
 - feat: proof-server image sets `MIDNIGHT_PP=/var/cache/midnight/zk-params`; mount a volume there to skip the param download on restart.
 
