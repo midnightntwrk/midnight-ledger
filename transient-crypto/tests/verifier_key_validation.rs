@@ -12,19 +12,24 @@
 // limitations under the License.
 
 // Malformed verifier keys must be rejected with an error. Contract verifier
-// keys come from transactions, and some malformed keys make `midnight-proofs`
-// or `midnight-zk-stdlib` panic, either while reading the key or later while
-// verifying against it. A panic while the key's mutex was held used to poison
-// it for every clone, and a panic during batch verification runs on a rayon
-// worker thread, where a node cannot contain it.
+// keys come from transactions. A failed parse used to happen with the key's
+// mutex held, and was not remembered, so every clone re-parsed the key; a
+// panic there poisoned the mutex for every clone.
+//
+// The raw bytes of a key are its accumulator count (`u32`, little-endian),
+// then the zk-stdlib key: the commitment scheme's id, the architecture, `k`,
+// the number of public inputs (`u32`), then the midnight-proofs key: its
+// version byte, its own `k`, and the fixed commitments, one per fixed column.
 
 use midnight_circuits::{
     instructions::{AssignmentInstructions, PublicInputInstructions},
     types::AssignedNative,
 };
 use midnight_transient_crypto::curve::{Fr, outer};
-use midnight_transient_crypto::proofs::{PARAMS_VERIFIER, ParamsProver, Proof, VerifierKey};
-use midnight_zk_stdlib::{Relation, ZkStdLibArch};
+use midnight_transient_crypto::proofs::{
+    PARAMS_VERIFIER, ParamsProver, Proof, TranscriptHash, VerifierKey,
+};
+use midnight_zk_stdlib::{KZG, Relation, ZkStdLibArch};
 use rand::Rng;
 use rand::rngs::OsRng;
 use serialize::{Deserializable, Serializable};
@@ -83,14 +88,44 @@ fn from_raw(raw: &[u8]) -> VerifierKey {
     <VerifierKey as Deserializable>::deserialize(&mut &wire[..], 0).expect("decodes as bytes")
 }
 
-/// The header every key starts with: the zk-stdlib architecture, then `k` and
-/// the number of public inputs.
-fn header(arch: ZkStdLibArch, k: u8) -> Vec<u8> {
-    let mut raw = Vec::new();
-    arch.write(&mut raw).unwrap();
-    raw.push(k);
-    raw.extend(0u32.to_le_bytes());
-    raw
+fn bundled_params() -> ParamsProver {
+    ParamsProver::read(&include_bytes!("../static/bls_midnight_2p14")[..])
+        .expect("bundled parameters")
+}
+
+/// The raw bytes of an honest key for `ir`.
+fn honest_key(params: &ParamsProver, ir: &TestIr) -> Vec<u8> {
+    VerifierKey::new(midnight_zk_stdlib::setup_vk(params.as_ref(), ir), 0).original_bytes()
+}
+
+/// Offsets into the raw bytes of a key with the default architecture.
+struct Layout {
+    /// The zk-stdlib architecture.
+    arch: usize,
+    /// The zk-stdlib `k`, followed by the number of public inputs.
+    k: usize,
+    /// The midnight-proofs key: version byte, `k`, then the commitments.
+    proofs_key: usize,
+}
+
+fn default_layout() -> Layout {
+    let mut arch = Vec::new();
+    ZkStdLibArch::default().write(&mut arch).unwrap();
+    // Accumulator count, then the commitment scheme's id.
+    let arch_at = 4 + 1;
+    let k = arch_at + arch.len();
+    Layout {
+        arch: arch_at,
+        k,
+        proofs_key: k + 1 + 4,
+    }
+}
+
+fn default_ir() -> TestIr {
+    TestIr {
+        no_inputs: 2,
+        arch: ZkStdLibArch::default(),
+    }
 }
 
 /// Asserts that the key is rejected without unwinding, that the rejection is
@@ -116,67 +151,89 @@ fn assert_rejected(raw: &[u8]) -> String {
     err
 }
 
-#[test]
-fn inner_k_past_the_domain_bound_is_rejected() {
-    // midnight-proofs bounds the inner `k` by `F::S`, then asserts that `k`
-    // plus the extension the circuit's degree needs is still within it.
-    let mut raw = header(ZkStdLibArch::default(), 2);
-    raw.extend([3u8, 31]); // midnight-proofs verifier key version, inner `k`
-    let err = assert_rejected(&raw);
+fn assert_read_error(raw: &[u8], expected: &str) {
+    let err = assert_rejected(raw);
     assert!(
-        err.starts_with("malformed verifier key: panicked while reading: ")
-            && !err.ends_with("<non-string panic payload>"),
+        err.starts_with("problem reading the verifier key: ") && err.contains(expected),
+        "expected a read error containing {expected:?}, got: {err}"
+    );
+}
+
+#[test]
+fn key_too_short_for_its_accumulator_count_is_not_decoded() {
+    let mut wire = Vec::new();
+    Serializable::serialize(&vec![0u8; 3], &mut wire).unwrap();
+    let err = <VerifierKey as Deserializable>::deserialize(&mut &wire[..], 0)
+        .expect_err("three bytes hold no accumulator count");
+    assert!(
+        err.to_string().contains("too short"),
         "unexpected error: {err}"
     );
 }
 
 #[test]
-fn truncated_key_reports_the_read_error() {
-    // The header alone: reading the midnight-proofs key after it hits EOF.
-    let err = assert_rejected(&header(ZkStdLibArch::default(), 2));
-    let prefix = "problem reading the verifier key: ";
-    assert!(
-        err.starts_with(prefix) && err.len() > prefix.len(),
-        "unexpected error: {err}"
-    );
+fn truncated_keys_report_the_read_error() {
+    let raw = honest_key(&bundled_params(), &default_ir());
+    let at = default_layout();
+    for cut in [4, at.k, at.proofs_key, at.proofs_key + 2, raw.len() - 1] {
+        assert_read_error(&raw[..cut], "failed to fill whole buffer");
+    }
 }
 
 #[test]
-fn out_of_range_pow2range_columns_are_rejected() {
-    // zk-stdlib slices the advice columns by `nr_pow2range_cols` unchecked.
-    let arch = ZkStdLibArch {
-        nr_pow2range_cols: 200,
+fn out_of_range_k_is_rejected() {
+    let raw = honest_key(&bundled_params(), &default_ir());
+    let at = default_layout();
+    for (offset, k, expected) in [
+        (at.k, 0, "key declares k = 0"),
+        (at.k, 255, "key declares k = 255"),
+        (at.proofs_key + 1, 0, "circuit size value (k): 0"),
+        (at.proofs_key + 1, 255, "circuit size value (k): 255"),
+    ] {
+        let mut bad = raw.clone();
+        bad[offset] = k;
+        assert_read_error(&bad, expected);
+    }
+}
+
+#[test]
+fn invalid_architectures_are_rejected() {
+    let raw = honest_key(&bundled_params(), &default_ir());
+    let at = default_layout();
+    let mut arch = Vec::new();
+    ZkStdLibArch {
+        nb_range_check_groups: 0,
         ..ZkStdLibArch::default()
-    };
-    let err = assert_rejected(&header(arch, 4));
-    assert!(
-        err.starts_with("malformed verifier key: panicked while reading: ")
-            && !err.ends_with("<non-string panic payload>"),
-        "unexpected error: {err}"
-    );
+    }
+    .write(&mut arch)
+    .unwrap();
+    let mut bad = raw[..at.arch].to_vec();
+    bad.extend(arch);
+    bad.extend(&raw[at.k..]);
+    assert_read_error(&bad, "invalid nb_arith_cols, nb_range_check_groups");
 }
 
 #[test]
-fn zero_k_is_rejected() {
-    // `MidnightVK::read` computes `k - 1`, which overflows (and so panics in
-    // builds with overflow checks).
-    let err = assert_rejected(&header(ZkStdLibArch::default(), 0));
-    assert!(
-        err.starts_with("malformed verifier key: panicked while reading: ")
-            || err.starts_with("problem reading the verifier key: "),
-        "unexpected error: {err}"
+fn unknown_proofs_key_version_is_rejected() {
+    let mut raw = honest_key(&bundled_params(), &default_ir());
+    let at = default_layout();
+    assert_eq!(
+        raw[at.proofs_key], 3,
+        "midnight-proofs verifier key version"
     );
+    raw[at.proofs_key] = 2;
+    assert_read_error(&raw, "unexpected version byte");
 }
 
-fn bundled_params() -> ParamsProver {
-    ParamsProver::read(&include_bytes!("../static/bls_midnight_2p14")[..])
-        .expect("bundled parameters")
+#[test]
+fn trailing_bytes_are_rejected() {
+    let mut raw = honest_key(&bundled_params(), &default_ir());
+    raw.push(0);
+    assert_eq!(assert_rejected(&raw), "trailing bytes after verifier key");
 }
 
 #[test]
 fn honest_keys_pass_validation() {
-    // The fixed-commitment check must accept every key the keygen produces,
-    // whichever chips the circuit uses.
     let params = bundled_params();
     let archs = [
         ZkStdLibArch::default(),
@@ -187,7 +244,7 @@ fn honest_keys_pass_validation() {
         },
         ZkStdLibArch {
             sha2_256: true,
-            nr_pow2range_cols: 4,
+            nb_range_check_groups: 2,
             ..ZkStdLibArch::default()
         },
         ZkStdLibArch {
@@ -198,9 +255,7 @@ fn honest_keys_pass_validation() {
         },
     ];
     for arch in archs {
-        let ir = TestIr { no_inputs: 3, arch };
-        let raw =
-            VerifierKey::from(midnight_zk_stdlib::setup_vk(params.as_ref(), &ir)).original_bytes();
+        let raw = honest_key(&params, &TestIr { no_inputs: 3, arch });
         from_raw(&raw)
             .init()
             .unwrap_or_else(|e| panic!("honest key for {arch:?} rejected: {e}"));
@@ -208,18 +263,15 @@ fn honest_keys_pass_validation() {
 }
 
 #[test]
-fn keys_missing_fixed_commitments_are_rejected_before_verification() {
-    let ir = TestIr {
-        no_inputs: 2,
-        arch: ZkStdLibArch::default(),
-    };
+fn rejected_keys_fail_verification_without_unwinding() {
+    let ir = default_ir();
     let params = bundled_params();
     let vk = midnight_zk_stdlib::setup_vk(params.as_ref(), &ir);
     let pk = midnight_zk_stdlib::setup_pk(&ir, &vk);
     let mut rng = OsRng;
     let pis: Vec<Fr> = (0..ir.no_inputs).map(|_| rng.r#gen()).collect();
-    let proof = Proof(
-        midnight_zk_stdlib::prove::<_, blake2b_simd::State>(
+    let proof = Proof::from_bytes(
+        midnight_zk_stdlib::prove::<_, TranscriptHash, KZG>(
             params.as_ref(),
             &pk,
             &ir,
@@ -229,34 +281,16 @@ fn keys_missing_fixed_commitments_are_rejected_before_verification() {
         )
         .expect("proves"),
     );
-    let raw = VerifierKey::from(vk).original_bytes();
+    let raw = VerifierKey::new(vk, 0).original_bytes();
     from_raw(&raw)
         .verify(&PARAMS_VERIFIER, &proof, pis.iter().copied())
         .expect("the untouched key verifies the proof");
 
-    // Layout after the header: version byte, inner `k`, the number of fixed
-    // commitments, then the commitments themselves.
-    let start = header(ZkStdLibArch::default(), 0).len();
-    assert_eq!(raw[start], 3, "midnight-proofs verifier key version");
-    let count_at = start + 2;
-    let fixed = u32::from_le_bytes(raw[count_at..count_at + 4].try_into().unwrap()) as usize;
-    let commitments_at = count_at + 4;
-    const COMMITMENT: usize = 48;
-    let commitments_end = commitments_at + fixed * COMMITMENT;
-    assert!(fixed > 0 && commitments_end <= raw.len());
-
-    for kept in [0, fixed / 2, fixed - 1] {
-        let mut truncated = raw[..count_at].to_vec();
-        truncated.extend((kept as u32).to_le_bytes());
-        truncated.extend(&raw[commitments_at..commitments_at + kept * COMMITMENT]);
-        truncated.extend(&raw[commitments_end..]);
-
-        let err = assert_rejected(&truncated);
-        assert!(err.contains("fixed commitments"), "unexpected error: {err}");
-
-        // Before the fix, these keys parsed and then panicked inside
-        // verification, on a rayon worker thread in the batch case.
-        let vk = from_raw(&truncated);
+    let at = default_layout();
+    let mut bad_k = raw.clone();
+    bad_k[at.proofs_key + 1] = 0;
+    for bad in [&raw[..raw.len() - 1], &bad_k[..]] {
+        let vk = from_raw(bad);
         let res = catch_unwind(AssertUnwindSafe(|| {
             vk.verify(&PARAMS_VERIFIER, &proof, pis.iter().copied())
         }))
@@ -264,13 +298,13 @@ fn keys_missing_fixed_commitments_are_rejected_before_verification() {
         assert!(res.is_err());
 
         let good: Vec<VerifierKey> = (0..7).map(|_| from_raw(&raw)).collect();
-        let bad = from_raw(&truncated);
+        let bad = from_raw(bad);
         let mut parts = vec![(&bad, &proof, pis.clone().into_iter())];
         parts.extend(good.iter().map(|g| (g, &proof, pis.clone().into_iter())));
         let res = catch_unwind(AssertUnwindSafe(|| {
             VerifierKey::batch_verify(&PARAMS_VERIFIER, parts.into_iter())
         }))
         .expect("batch_verify must not unwind");
-        assert!(res.is_err(), "kept {kept} of {fixed}");
+        assert!(res.is_err());
     }
 }
