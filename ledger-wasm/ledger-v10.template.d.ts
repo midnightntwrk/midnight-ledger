@@ -1978,14 +1978,14 @@ export class ZswapLocalState {
    * {@link ZswapInput}, and the updated state marking this coin as
    * in-flight.
    */
-  spend(secretKeys: ZswapSecretKeys, coin: QualifiedShieldedCoinInfo, segment: number | undefined, ttl?: Date): [ZswapLocalState, UnprovenInput];
+  spend(secretKeys: ZswapSecretKeys, coin: QualifiedShieldedCoinInfo, segment: number | undefined, preimage: ShieldedTokenTypePreimage, guard?: GuardedSpend, ttl?: Date): [ZswapLocalState, UnprovenInput];
 
   /**
    * Initiates a new spend of a new-yet-received output, outputting the
    * corresponding {@link ZswapTransient}, and the updated state marking
    * this coin as in-flight.
    */
-  spendFromOutput(secretKeys: ZswapSecretKeys, coin: QualifiedShieldedCoinInfo, segment: number | undefined, output: UnprovenOutput, ttl?: Date): [ZswapLocalState, UnprovenTransient];
+  spendFromOutput(secretKeys: ZswapSecretKeys, coin: QualifiedShieldedCoinInfo, segment: number | undefined, output: UnprovenOutput, preimage: ShieldedTokenTypePreimage, guard?: GuardedSpend, ttl?: Date): [ZswapLocalState, UnprovenTransient];
 
   /**
    * Adds a coin to the list of coins that are expected to be received
@@ -2028,12 +2028,48 @@ export class ZswapLocalState {
 }
 
 /**
+ * The data a shielded token type derives from: the type is
+ * {@link rawTokenType}(domainSep, contract, descriptor).
+ */
+export type ShieldedTokenTypePreimage = {
+  domainSep: DomainSeparator;
+  contract: ContractAddress;
+  /** Hex-encoded tagged spend rule descriptor, see {@link guardDescriptor}. Absent for an unguarded type. */
+  descriptor?: string;
+};
+
+/**
+ * A guard's verifying key and its proof on the spend's arguments, required to spend a coin of a guarded type.
+ */
+export type GuardedSpend = {
+  verifierKey: Uint8Array;
+  proof: Uint8Array;
+};
+
+/**
+ * The payload a mode 1 descriptor holds to name a guard: the hex-encoded
+ * key hash of the guard's tagged-serialized verifying key.
+ */
+export function guardVerifierKeyHash(verifierKey: Uint8Array): string;
+
+/**
+ * The hex-encoded tagged mode 1, version 1 descriptor of the guard whose
+ * verifying key hashes to `vkHash`, as {@link rawTokenType} takes it.
+ */
+export function guardDescriptor(vkHash: string): string;
+
+/**
+ * The all-zero contract address genesis mints shielded types under.
+ */
+export function genesisContractAddress(): ContractAddress;
+
+/**
  * A shielded transaction input
  */
 export class ZswapInput<P extends Proofish> {
   private constructor();
 
-  static newContractOwned(coin: QualifiedShieldedCoinInfo, segment: number | undefined, contract: ContractAddress, state: ZswapChainState): UnprovenInput;
+  static newContractOwned(coin: QualifiedShieldedCoinInfo, segment: number | undefined, contract: ContractAddress, state: ZswapChainState, preimage: ShieldedTokenTypePreimage, guard?: GuardedSpend): UnprovenInput;
 
   serialize(): Uint8Array;
 
@@ -2110,7 +2146,7 @@ export class ZswapTransient<P extends Proofish> {
    *
    * The {@link QualifiedShieldedCoinInfo} should have an `mt_index` of `0`
    */
-  static newFromContractOwnedOutput(coin: QualifiedShieldedCoinInfo, segment: number | undefined, output: UnprovenOutput): UnprovenTransient;
+  static newFromContractOwnedOutput(coin: QualifiedShieldedCoinInfo, segment: number | undefined, output: UnprovenOutput, preimage: ShieldedTokenTypePreimage, guard?: GuardedSpend): UnprovenTransient;
 
   serialize(): Uint8Array;
 

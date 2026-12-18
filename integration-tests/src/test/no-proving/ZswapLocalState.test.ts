@@ -24,7 +24,7 @@ import {
   MerkleTreeCollapsedUpdate
 } from '@midnightntwrk/ledger';
 import { getQualifiedShieldedCoinInfo, HEX_64_REGEX, LOCAL_TEST_NETWORK_ID, Static } from '@/test-objects';
-import { assertSerializationSuccess } from '@/test-utils';
+import { assertSerializationSuccess, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 
 describe('Ledger API - ZswapLocalState', () => {
   /**
@@ -140,7 +140,12 @@ describe('Ledger API - ZswapLocalState', () => {
     const verifiedTransaction = unprovenTransaction.wellFormed(ledgerState, strictness, new Date(0));
     const { events } = ledgerState.apply(verifiedTransaction, transactionContext)[1];
     const appliedTxLocalState = localState.replayEvents(secretKeys, events);
-    const [spendLocalState, unprovenInput] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0);
+    const [spendLocalState, unprovenInput] = appliedTxLocalState.spend(
+      secretKeys,
+      qualifiedCoinInfoToSpend,
+      0,
+      STATIC_TOKEN_PREIMAGE
+    );
 
     expect(spendLocalState.pendingSpends.size).toEqual(1);
     expect(spendLocalState.pendingOutputs.size).toEqual(0);
@@ -184,7 +189,8 @@ describe('Ledger API - ZswapLocalState', () => {
       secretKeys,
       qualifiedCoinInfoToSpend,
       0,
-      ZswapOutput.new(coinInfo, 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey)
+      ZswapOutput.new(coinInfo, 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey),
+      STATIC_TOKEN_PREIMAGE
     );
 
     expect(spendLocalState.pendingSpends.size).toEqual(1);
@@ -287,7 +293,7 @@ describe('Ledger API - ZswapLocalState', () => {
     const appliedTxLocalState = localState.replayEvents(secretKeys, events);
 
     // Create a spend to have pending items
-    const [spendLocalState] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0);
+    const [spendLocalState] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0, STATIC_TOKEN_PREIMAGE);
 
     // Clear pending items that would have TTL in the past
     const clearedLocalState = spendLocalState.clearPending(new Date(Date.now() + 1000));
@@ -324,7 +330,12 @@ describe('Ledger API - ZswapLocalState', () => {
     const { events } = ledgerState.apply(verifiedTransaction, transactionContext)[1];
     const withChanges = localState.replayEventsWithChanges(secretKeys, events);
     const appliedTxLocalState = withChanges.state;
-    const [spendLocalState, unprovenInput] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0);
+    const [spendLocalState, unprovenInput] = appliedTxLocalState.spend(
+      secretKeys,
+      qualifiedCoinInfoToSpend,
+      0,
+      STATIC_TOKEN_PREIMAGE
+    );
 
     // Verify state changes - should have received coins but no spent coins initially
     const allReceivedCoins = withChanges.changes.flatMap((change) => change.receivedCoins);
@@ -376,7 +387,8 @@ describe('Ledger API - ZswapLocalState', () => {
       secretKeys,
       qualifiedCoinInfoToSpend,
       0,
-      ZswapOutput.new(coinInfo, 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey)
+      ZswapOutput.new(coinInfo, 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey),
+      STATIC_TOKEN_PREIMAGE
     );
 
     // Verify state changes - should have received coins but no spent coins initially
@@ -515,7 +527,7 @@ describe('Ledger API - ZswapLocalState', () => {
     expect(allSpentCoins.length).toEqual(0);
 
     // Create a spend to have pending items
-    const [spendLocalState] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0);
+    const [spendLocalState] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0, STATIC_TOKEN_PREIMAGE);
 
     // Clear pending items that would have TTL in the past
     const clearedLocalState = spendLocalState.clearPending(new Date(Date.now() + 1000));
@@ -560,7 +572,12 @@ describe('Ledger API - ZswapLocalState', () => {
 
     // Step 2: Second transaction - spend the coin (input) and create a new output
     const coinToSpend = Array.from(localState.coins)[0];
-    const [localStateWithPendingSpend, unprovenInput] = localState.spend(secretKeys, coinToSpend, 0);
+    const [localStateWithPendingSpend, unprovenInput] = localState.spend(
+      secretKeys,
+      coinToSpend,
+      0,
+      STATIC_TOKEN_PREIMAGE
+    );
 
     const sendValue = 5n;
     const newCoinInfo = Static.shieldedCoinInfo(sendValue);
@@ -641,7 +658,7 @@ describe('Ledger API - ZswapLocalState', () => {
 
     // Step 2: Sender creates a transaction sending coins to receiver
     const coinToSpend = Array.from(senderLocalState.coins)[0];
-    const [, unprovenInput] = senderLocalState.spend(senderSecretKeys, coinToSpend, 0);
+    const [, unprovenInput] = senderLocalState.spend(senderSecretKeys, coinToSpend, 0, STATIC_TOKEN_PREIMAGE);
 
     const newCoinInfo = Static.shieldedCoinInfo(sendValue);
     const receiverOutput = ZswapOutput.new(

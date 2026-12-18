@@ -61,7 +61,7 @@ import {
   Static,
   TestResource
 } from '@/test-objects';
-import { assertSerializationSuccess, mapFindByKey, plus1Hour, testIntents } from '@/test-utils';
+import { assertSerializationSuccess, mapFindByKey, plus1Hour, STATIC_TOKEN_PREIMAGE, testIntents } from '@/test-utils';
 import { BindingMarker, ProofMarker, SignatureMarker } from '@/test/utils/Markers';
 import { TestState } from '@/test/utils/TestState';
 import { ATOM_BYTES_1, ATOM_BYTES_16, ATOM_BYTES_32, EMPTY_VALUE, ONE_VALUE } from '@/test/utils/value-alignment';
@@ -1066,7 +1066,7 @@ describe('Ledger API - Transaction', () => {
     const coinToSpend = Array.from(state.zswap.coins).find((c) => c.type === token.raw);
     expect(coinToSpend).toBeDefined();
 
-    const [nextZswap, zswapInput] = state.zswap.spend(state.zswapKeys, coinToSpend!, 2);
+    const [nextZswap, zswapInput] = state.zswap.spend(state.zswapKeys, coinToSpend!, 2, STATIC_TOKEN_PREIMAGE);
     state.zswap = nextZswap;
     const outCoin = createShieldedCoinInfo(token.raw, 10_000n);
     const zswapOutput = ZswapOutput.new(outCoin, 0, state.zswapKeys.coinPublicKey, state.zswapKeys.encryptionPublicKey);
@@ -1147,7 +1147,7 @@ describe('Ledger API - Transaction', () => {
     const coinToSpend = Array.from(state.zswap.coins).find((c) => c.type === token.raw);
     expect(coinToSpend).toBeTruthy();
 
-    const [nextZswap, zswapInput] = state.zswap.spend(state.zswapKeys, coinToSpend!, 1);
+    const [nextZswap, zswapInput] = state.zswap.spend(state.zswapKeys, coinToSpend!, 1, STATIC_TOKEN_PREIMAGE);
     state.zswap = nextZswap;
 
     const outCoin = createShieldedCoinInfo(token.raw, 10_000n);

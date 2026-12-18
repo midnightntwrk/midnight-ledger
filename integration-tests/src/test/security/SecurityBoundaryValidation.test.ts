@@ -30,7 +30,7 @@ import {
   ZswapInput
 } from '@midnightntwrk/ledger';
 import { getQualifiedShieldedCoinInfo, Random, Static } from '@/test-objects';
-import { assertSerializationSuccess } from '@/test-utils';
+import { assertSerializationSuccess, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 import { BindingMarker, ProofMarker, SignatureMarker } from '@/test/utils/Markers';
 
 describe('Security Boundary Validation Tests', () => {
@@ -47,7 +47,8 @@ describe('Security Boundary Validation Tests', () => {
           getQualifiedShieldedCoinInfo(Static.shieldedCoinInfo(0n)),
           0,
           Random.contractAddress(),
-          new ZswapChainState()
+          new ZswapChainState(),
+          STATIC_TOKEN_PREIMAGE
         );
       }).toThrow();
     });

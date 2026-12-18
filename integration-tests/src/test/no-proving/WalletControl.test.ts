@@ -28,7 +28,7 @@ import {
 } from '@midnightntwrk/ledger';
 import { TestState } from '@/test/utils/TestState';
 import { LOCAL_TEST_NETWORK_ID, type ShieldedTokenType, Static } from '@/test-objects';
-import { assertSerializationSuccess } from '@/test-utils';
+import { assertSerializationSuccess, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 
 describe('Wallet Control - Finer ZswapLocalState control', () => {
   function setupWithCoin(value: bigint = 10n) {
@@ -187,7 +187,7 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
     const storedCoin = Array.from(withCoin.coins)[0];
     expect(storedCoin.mt_index).toEqual(0n);
 
-    const [spentState, spendInput] = withCoin.spend(secretKeys, storedCoin, 0);
+    const [spentState, spendInput] = withCoin.spend(secretKeys, storedCoin, 0, STATIC_TOKEN_PREIMAGE);
     expect(spentState.pendingSpends.size).toEqual(1);
     expect(spendInput.nullifier).toBeDefined();
   });
@@ -232,7 +232,7 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
     const localState = new ZswapLocalState().replayEvents(secretKeys, events);
 
     const coin = Array.from(localState.coins)[0];
-    const [stateWithPending] = localState.spend(secretKeys, coin, 0);
+    const [stateWithPending] = localState.spend(secretKeys, coin, 0, STATIC_TOKEN_PREIMAGE);
     expect(stateWithPending.pendingSpends.size).toEqual(1);
 
     const nullifier = coinNullifier(
@@ -301,7 +301,7 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
     const localState = new ZswapLocalState().replayEvents(secretKeys, events);
 
     const coinToSpend = Array.from(localState.coins)[0];
-    const [stateWithPending, input] = localState.spend(secretKeys, coinToSpend, 0);
+    const [stateWithPending, input] = localState.spend(secretKeys, coinToSpend, 0, STATIC_TOKEN_PREIMAGE);
 
     const changeCoin = Static.shieldedCoinInfo(30n);
     const changeOutput = ZswapOutput.new(changeCoin, 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey);
@@ -326,7 +326,7 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
     const localState = new ZswapLocalState().replayEvents(secretKeys, events);
 
     const coin = Array.from(localState.coins)[0];
-    const [stateWithPending, input] = localState.spend(secretKeys, coin, 0);
+    const [stateWithPending, input] = localState.spend(secretKeys, coin, 0, STATIC_TOKEN_PREIMAGE);
     const spendOnlyOffer = ZswapOffer.fromInput(input, coin.type, coin.value);
 
     const afterApply = stateWithPending.apply(secretKeys, spendOnlyOffer);
@@ -346,7 +346,8 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
       secretKeys,
       coin,
       0,
-      ZswapOutput.new(Static.shieldedCoinInfo(50n), 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey)
+      ZswapOutput.new(Static.shieldedCoinInfo(50n), 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey),
+      STATIC_TOKEN_PREIMAGE
     );
 
     const newOutput = ZswapOutput.new(
@@ -370,7 +371,7 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
     const localState = new ZswapLocalState().replayEvents(secretKeys, events);
 
     const coin = Array.from(localState.coins)[0];
-    const [stateWithPending, input] = localState.spend(secretKeys, coin, 0);
+    const [stateWithPending, input] = localState.spend(secretKeys, coin, 0, STATIC_TOKEN_PREIMAGE);
 
     const out1 = ZswapOutput.new(
       createShieldedCoinInfo(coin.type, 40n),
@@ -524,7 +525,7 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
     receiverState = receiverState.applyCollapsedUpdate(collapsedUpdate);
 
     const senderCoin = Array.from(senderState.coins)[0];
-    const [, input] = senderState.spend(senderKeys, senderCoin, 0);
+    const [, input] = senderState.spend(senderKeys, senderCoin, 0, STATIC_TOKEN_PREIMAGE);
 
     const transferValue = 300n;
     const transferCoin = Static.shieldedCoinInfo(transferValue);

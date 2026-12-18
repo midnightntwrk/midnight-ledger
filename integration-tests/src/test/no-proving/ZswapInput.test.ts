@@ -13,7 +13,7 @@
 
 import { ZswapInput, ZswapChainState } from '@midnightntwrk/ledger';
 import { getQualifiedShieldedCoinInfo, Random, Static } from '@/test-objects';
-import { createValidZSwapInput } from '@/test-utils';
+import { createValidZSwapInput, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 
 describe('Ledger API - ZSwapInput', () => {
   /**
@@ -29,7 +29,8 @@ describe('Ledger API - ZSwapInput', () => {
         getQualifiedShieldedCoinInfo(Static.shieldedCoinInfo(10_000n)),
         0,
         Random.contractAddress(),
-        new ZswapChainState()
+        new ZswapChainState(),
+        STATIC_TOKEN_PREIMAGE
       )
     ).toThrow('invalid index into sparse merkle tree: 0 -- write creating spend proof');
   });
@@ -47,7 +48,8 @@ describe('Ledger API - ZSwapInput', () => {
         getQualifiedShieldedCoinInfo(Static.shieldedCoinInfo(-10_000n)),
         0,
         Random.contractAddress(),
-        new ZswapChainState()
+        new ZswapChainState(),
+        STATIC_TOKEN_PREIMAGE
       )
     ).toThrow("Error: Couldn't deserialize u128 from a BigInt outside u128::MIN..u128::MAX bounds");
   });

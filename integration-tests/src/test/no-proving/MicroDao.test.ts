@@ -96,7 +96,7 @@ import {
   TWO_VALUE
 } from '@/test/utils/value-alignment';
 import { evolveFrom, getContextWithOffer } from '@/test/utils/zswap';
-import { testIntents } from '@/test-utils';
+import { STATIC_TOKEN_PREIMAGE, testIntents } from '@/test-utils';
 
 describe('Ledger API - MicroDao', () => {
   const ADVANCE = 'advance';
@@ -517,7 +517,7 @@ describe('Ledger API - MicroDao', () => {
             alignment: [ATOM_BYTES_1, ATOM_BYTES_32, ATOM_BYTES_32]
           }
         );
-        const potIn = ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap);
+        const potIn = ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap, STATIC_TOKEN_PREIMAGE);
         const transient = ZswapTransient.newFromContractOwnedOutput(
           {
             type: coin.type,
@@ -526,7 +526,8 @@ describe('Ledger API - MicroDao', () => {
             mt_index: 0n
           },
           0,
-          out
+          out,
+          STATIC_TOKEN_PREIMAGE
         );
         const newCoin: ShieldedCoinInfo = evolveFrom(
           Static.encodeFromText('midnight:kernel:nonce_evolve'),
@@ -1214,7 +1215,7 @@ describe('Ledger API - MicroDao', () => {
     );
 
     let offer = ZswapOffer.fromInput(
-      ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap),
+      ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap, STATIC_TOKEN_PREIMAGE),
       pot.type,
       pot.value
     );

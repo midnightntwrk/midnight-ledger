@@ -23,6 +23,7 @@ import {
 } from '@midnightntwrk/ledger';
 import { ESK_CLEAR_MESSAGE, CSK_CLEAR_MESSAGE, ZSWAP_SK_CLEAR_MESSAGE } from '@/test-constants';
 import { HEX_64_REGEX, Random } from '@/test-objects';
+import { preimageWithType } from '@/test-utils';
 
 describe('Ledger API - ZswapSecretKeys', () => {
   /**
@@ -88,9 +89,10 @@ describe('Ledger API - ZswapSecretKeys', () => {
    */
   test('should be unusable after clear', () => {
     const secretKeys = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
+    const { preimage, type } = preimageWithType(1);
     const unprovenOffer = ZswapOffer.fromOutput(
       ZswapOutput.new(
-        createShieldedCoinInfo(Random.shieldedTokenType().raw, 10_000n),
+        createShieldedCoinInfo(type, 10_000n),
         0,
         secretKeys.coinPublicKey,
         secretKeys.encryptionPublicKey
@@ -108,7 +110,7 @@ describe('Ledger API - ZswapSecretKeys', () => {
     expect(() => secretKeys.coinSecretKey).toThrow(ZSWAP_SK_CLEAR_MESSAGE);
     expect(() => secretKeys.encryptionSecretKey).toThrow(ZSWAP_SK_CLEAR_MESSAGE);
     expect(() => zswapLocalState.apply(secretKeys, unprovenOffer)).toThrow(ZSWAP_SK_CLEAR_MESSAGE);
-    expect(() => zswapLocalState.spend(secretKeys, firstCoin, 0)).toThrow(ZSWAP_SK_CLEAR_MESSAGE);
+    expect(() => zswapLocalState.spend(secretKeys, firstCoin, 0, preimage)).toThrow(ZSWAP_SK_CLEAR_MESSAGE);
   });
 
   /**

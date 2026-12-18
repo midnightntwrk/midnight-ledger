@@ -80,7 +80,7 @@ import {
   Static,
   TestResource
 } from '@/test-objects';
-import { testIntents } from '@/test-utils';
+import { STATIC_TOKEN_PREIMAGE, testIntents } from '@/test-utils';
 import {
   cellRead,
   cellWrite,
@@ -623,11 +623,12 @@ describe('Ledger API - TokenVault Shielded', () => {
     );
 
     // Create ZSwap inputs/outputs
-    const potIn = ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap);
+    const potIn = ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap, STATIC_TOKEN_PREIMAGE);
     const transient = ZswapTransient.newFromContractOwnedOutput(
       { type: newCoin.type, nonce: newCoin.nonce, value: newCoin.value, mt_index: 0n },
       0,
-      out
+      out,
+      STATIC_TOKEN_PREIMAGE
     );
 
     publicTranscript = [
@@ -975,7 +976,7 @@ describe('Ledger API - TokenVault Shielded', () => {
     ];
 
     // Build ZSwap offer: pot input → withdraw output (to user) + change output (to contract)
-    const potIn = ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap);
+    const potIn = ZswapInput.newContractOwned(pot, undefined, addr, state.ledger.zswap, STATIC_TOKEN_PREIMAGE);
     const withdrawOut = ZswapOutput.new(
       withdrawCoin,
       undefined,

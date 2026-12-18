@@ -56,7 +56,7 @@ import crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import type { ProvingKeyMaterial } from '@midnightntwrk/zkir-v2';
-import { generateHex, loadBinaryFile } from './test-utils';
+import { generateHex, loadBinaryFile, STATIC_TOKEN_TYPE } from './test-utils';
 
 export const VERSION_HEADER = '0200';
 export const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
@@ -181,8 +181,7 @@ export class Static {
   };
 
   static shieldedCoinInfo = (value: bigint = Static.bigInt()): ShieldedCoinInfo => {
-    const token = shieldedToken() as ShieldedTokenType;
-    return createShieldedCoinInfo(token.raw, value);
+    return createShieldedCoinInfo(STATIC_TOKEN_TYPE, value);
   };
 
   static alignedValue: AlignedValue = {
@@ -322,7 +321,7 @@ export class Static {
 
   static defaultShieldedTokenType = (): ShieldedTokenType => ({
     tag: 'shielded',
-    raw: DEFAULT_TOKEN_TYPE
+    raw: STATIC_TOKEN_TYPE
   });
 
   static defaultUnshieldedTokenType = (): UnshieldedTokenType => ({

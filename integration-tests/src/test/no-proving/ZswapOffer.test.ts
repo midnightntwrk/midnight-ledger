@@ -25,7 +25,7 @@ import {
   WellFormedStrictness
 } from '@midnightntwrk/ledger';
 import { getQualifiedShieldedCoinInfo, LOCAL_TEST_NETWORK_ID, Random, Static } from '@/test-objects';
-import { assertSerializationSuccess } from '@/test-utils';
+import { assertSerializationSuccess, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 import { BindingMarker, ProofMarker, SignatureMarker } from '@/test/utils/Markers';
 
 describe('Ledger API - ZswapOffer', () => {
@@ -91,7 +91,12 @@ describe('Ledger API - ZswapOffer', () => {
     const unprovenOutput = ZswapOutput.newContractOwned(coinInfo, 0, Static.contractAddress());
 
     const unprovenOffer = ZswapOffer.fromTransient(
-      ZswapTransient.newFromContractOwnedOutput(getQualifiedShieldedCoinInfo(coinInfo), 0, unprovenOutput)
+      ZswapTransient.newFromContractOwnedOutput(
+        getQualifiedShieldedCoinInfo(coinInfo),
+        0,
+        unprovenOutput,
+        STATIC_TOKEN_PREIMAGE
+      )
     );
 
     expect(unprovenOffer.transients[0]?.contractAddress).toEqual(unprovenOutput.contractAddress);
@@ -121,7 +126,12 @@ describe('Ledger API - ZswapOffer', () => {
     const { events } = ledgerState.apply(verifiedTransaction, transactionContext)[1];
     const appliedTxLocalState = localState.replayEvents(secretKeys, events);
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const [_, unprovenInput] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0);
+    const [_, unprovenInput] = appliedTxLocalState.spend(
+      secretKeys,
+      qualifiedCoinInfoToSpend,
+      0,
+      STATIC_TOKEN_PREIMAGE
+    );
     const unprovenOffer2 = ZswapOffer.fromInput(unprovenInput, coinInfo.type, coinInfo.value);
 
     expect(unprovenOffer2.inputs).toHaveLength(1);
@@ -163,7 +173,12 @@ describe('Ledger API - ZswapOffer', () => {
     // step 2: select a token to send
     const sendValue = 5n;
     const qualifiedCoinInfoToSpend = getQualifiedShieldedCoinInfo(coinInfo, 0n);
-    const [updatedLocalState, unprovenInput] = localStateAlice.spend(secretKeysAlice, qualifiedCoinInfoToSpend, 0);
+    const [updatedLocalState, unprovenInput] = localStateAlice.spend(
+      secretKeysAlice,
+      qualifiedCoinInfoToSpend,
+      0,
+      STATIC_TOKEN_PREIMAGE
+    );
     expect(updatedLocalState.pendingSpends.size).toEqual(1);
     localStateAlice = updatedLocalState;
 
@@ -300,7 +315,12 @@ describe('Ledger API - ZswapOffer', () => {
     const unprovenOutput = ZswapOutput.newContractOwned(coinInfo, 0, Static.contractAddress());
 
     const unprovenOffer = ZswapOffer.fromTransient(
-      ZswapTransient.newFromContractOwnedOutput(getQualifiedShieldedCoinInfo(coinInfo), 0, unprovenOutput)
+      ZswapTransient.newFromContractOwnedOutput(
+        getQualifiedShieldedCoinInfo(coinInfo),
+        0,
+        unprovenOutput,
+        STATIC_TOKEN_PREIMAGE
+      )
     );
 
     expect(unprovenOffer.transients[0]?.contractAddress).toEqual(unprovenOutput.contractAddress);

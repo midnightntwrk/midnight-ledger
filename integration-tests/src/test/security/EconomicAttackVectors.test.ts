@@ -30,7 +30,7 @@ import {
   WellFormedStrictness
 } from '@midnightntwrk/ledger';
 import { getQualifiedShieldedCoinInfo, Random, Static } from '@/test-objects';
-import { assertSerializationSuccess, mapFindByKey } from '@/test-utils';
+import { assertSerializationSuccess, mapFindByKey, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 import { BindingMarker, ProofMarker, SignatureMarker } from '@/test/utils/Markers';
 
 describe('Economic Attack Vector Tests', () => {
@@ -49,7 +49,8 @@ describe('Economic Attack Vector Tests', () => {
           getQualifiedShieldedCoinInfo(Static.shieldedCoinInfo(1000n)),
           999999,
           Random.contractAddress(),
-          chainState
+          chainState,
+          STATIC_TOKEN_PREIMAGE
         );
       }).toThrow('invalid index into sparse merkle tree');
     });

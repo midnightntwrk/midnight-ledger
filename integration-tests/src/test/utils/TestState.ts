@@ -67,6 +67,7 @@ import {
   type ShieldedTokenType,
   type UnshieldedTokenType
 } from '@/test-objects';
+import { STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 
 class DustKey {
   readonly secretKey: DustSecretKey;
@@ -397,7 +398,7 @@ export class TestState {
         const outputVal = totalInp >= -val ? totalInp - -val : 0n;
 
         const inputs = inputCoins.map((coin) => {
-          const [nextState, inp] = this.zswap.spend(this.zswapKeys, coin, segmentId);
+          const [nextState, inp] = this.zswap.spend(this.zswapKeys, coin, segmentId, STATIC_TOKEN_PREIMAGE);
           this.zswap = nextState;
           return inp;
         });

@@ -24,6 +24,7 @@ import {
   communicationCommitmentRandomness,
   CostModel,
   createShieldedCoinInfo,
+  shieldedToken,
   decodeCoinPublicKey,
   decodeContractAddress,
   decodeQualifiedShieldedCoinInfo,
@@ -877,7 +878,8 @@ describe('Ledger API - functions', () => {
    * @then Should throw an error
    */
   test('should not generate runtime coin commitment without trimming trailing zeros from color', () => {
-    const coinInfo = Static.shieldedCoinInfo(10_000n);
+    // The native shielded token's color is all zeros, so it has trailing zeros to trim.
+    const coinInfo = createShieldedCoinInfo((shieldedToken() as { raw: string }).raw, 10_000n);
     const encoded = encodeShieldedCoinInfo(coinInfo);
     const value = bigIntToValue(encoded.value);
     const coin: AlignedValue = {

@@ -19,13 +19,12 @@ import {
   ContractState,
   ContractDeploy,
   createShieldedCoinInfo,
-  shieldedToken,
   MaintenanceUpdate,
   VerifierKeyRemove,
   ContractOperationVersion
 } from '@midnightntwrk/ledger';
 import { prove } from '@/proof-provider';
-import { Static, type ShieldedTokenType } from '@/test-objects';
+import { Static } from '@/test-objects';
 import '@/setup-proving';
 import { assertSerializationSuccess, createValidZSwapInput } from '@/test-utils';
 import { BindingMarker, ProofMarker, SignatureMarker } from '@/test/utils/Markers';
@@ -46,7 +45,7 @@ describe.concurrent('Ledger API - TransactionBig [@slow][@proving]', () => {
   test(
     'should create transaction with 10 ZSwapInputs, 10 ZSwapOutputs and single intent with 10 calls/deploys/updates',
     async () => {
-      const tokenType = shieldedToken() as ShieldedTokenType;
+      const tokenType = Static.defaultShieldedTokenType();
 
       // Create 10 ZSwapInputs
       const zswapInputs = [];

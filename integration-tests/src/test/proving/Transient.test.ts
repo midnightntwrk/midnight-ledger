@@ -15,7 +15,7 @@ import { ZswapTransient, ZswapOffer, ZswapOutput, Transaction } from '@midnightn
 import { prove } from '@/proof-provider';
 import { getQualifiedShieldedCoinInfo, HEX_64_REGEX, Random, Static } from '@/test-objects';
 import '@/setup-proving';
-import { assertSerializationSuccess } from '@/test-utils';
+import { assertSerializationSuccess, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 import { ProofMarker } from '@/test/utils/Markers';
 
 describe.concurrent('Ledger API - Transient [@slow][@proving]', () => {
@@ -32,7 +32,8 @@ describe.concurrent('Ledger API - Transient [@slow][@proving]', () => {
     const unprovenTransient = ZswapTransient.newFromContractOwnedOutput(
       getQualifiedShieldedCoinInfo(coinInfo),
       0,
-      ZswapOutput.newContractOwned(coinInfo, 0, contractAddress)
+      ZswapOutput.newContractOwned(coinInfo, 0, contractAddress),
+      STATIC_TOKEN_PREIMAGE
     );
     const unprovenOffer = ZswapOffer.fromTransient(unprovenTransient);
     const unprovenTransaction = Transaction.fromParts('local-test', unprovenOffer);
@@ -56,7 +57,8 @@ describe.concurrent('Ledger API - Transient [@slow][@proving]', () => {
     const unprovenTransient = ZswapTransient.newFromContractOwnedOutput(
       getQualifiedShieldedCoinInfo(coinInfo),
       0,
-      ZswapOutput.newContractOwned(coinInfo, 0, contractAddress)
+      ZswapOutput.newContractOwned(coinInfo, 0, contractAddress),
+      STATIC_TOKEN_PREIMAGE
     );
     const unprovenOffer = ZswapOffer.fromTransient(unprovenTransient);
     const unprovenTransaction = Transaction.fromParts('local-test', unprovenOffer);

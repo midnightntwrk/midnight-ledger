@@ -45,7 +45,7 @@ import {
   Static,
   TestResource
 } from '@/test-objects';
-import { plus1Hour, testIntents } from '@/test-utils';
+import { plus1Hour, STATIC_TOKEN_PREIMAGE, testIntents } from '@/test-utils';
 import { TestState } from '@/test/utils/TestState';
 import { ATOM_BYTES_1, ATOM_BYTES_16, ATOM_BYTES_32, EMPTY_VALUE, ONE_VALUE } from '@/test/utils/value-alignment';
 import {
@@ -139,7 +139,7 @@ describe('Ledger API - Transaction.addCalls Zswap partitioning', () => {
     // A user-owned coin to spend, giving us an input.
     const coinToSpend = Array.from(state.zswap.coins).find((c) => c.type === token.raw);
     expect(coinToSpend, 'expected a shielded coin to spend').toBeDefined();
-    const [nextZswap, zswapInput] = state.zswap.spend(state.zswapKeys, coinToSpend!, 2);
+    const [nextZswap, zswapInput] = state.zswap.spend(state.zswapKeys, coinToSpend!, 2, STATIC_TOKEN_PREIMAGE);
     state.zswap = nextZswap;
 
     // A contract-owned output, kept out of the offer itself and used only to build a transient.
@@ -148,7 +148,8 @@ describe('Ledger API - Transaction.addCalls Zswap partitioning', () => {
     const zswapTransient = ZswapTransient.newFromContractOwnedOutput(
       getQualifiedShieldedCoinInfo(transientCoin),
       0,
-      transientSource
+      transientSource,
+      STATIC_TOKEN_PREIMAGE
     );
 
     // A separate contract-owned output that goes into the offer on its own.

@@ -26,6 +26,9 @@ import {
   type PreProof,
   type Proofish,
   type RawTokenType,
+  type ShieldedTokenTypePreimage,
+  genesisContractAddress,
+  rawTokenType,
   type SignatureEnabled,
   type Signaturish,
   type Signature,
@@ -115,6 +118,28 @@ export const corruptSignature = (signature: Signature): Signature => {
   return { tag: signature.tag, value: bytes.toString('hex') };
 };
 
+/**
+ * The preimage of the shielded token type of every `Static.shieldedCoinInfo` coin: a spend must show the
+ * preimage the coin's type derives from, and the native shielded token has none.
+ */
+export const STATIC_TOKEN_PREIMAGE: ShieldedTokenTypePreimage = {
+  domainSep: new Uint8Array(32).fill(0x5a),
+  contract: genesisContractAddress()
+};
+export const STATIC_TOKEN_TYPE = rawTokenType(STATIC_TOKEN_PREIMAGE.domainSep, STATIC_TOKEN_PREIMAGE.contract);
+
+/**
+ * A preimage whose domain separator is filled with `seedByte`, with the token type it derives; distinct seeds
+ * give distinct types.
+ */
+export const preimageWithType = (seedByte: number): { preimage: ShieldedTokenTypePreimage; type: RawTokenType } => {
+  const preimage: ShieldedTokenTypePreimage = {
+    domainSep: new Uint8Array(32).fill(seedByte),
+    contract: genesisContractAddress()
+  };
+  return { preimage, type: rawTokenType(preimage.domainSep, preimage.contract) };
+};
+
 export const generateHex = (len: number) =>
   [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
 
@@ -123,7 +148,7 @@ export const generateHex = (len: number) =>
  */
 export const createValidZSwapInput = (
   value: bigint,
-  tokenType: RawTokenType = generateHex(64),
+  tokenType: RawTokenType = STATIC_TOKEN_TYPE,
   segment: number = 0,
   localState: ZswapLocalState = new ZswapLocalState()
 ): {
@@ -152,7 +177,7 @@ export const createValidZSwapInput = (
   const coin = coins[0];
 
   // Use wallet's spend method to create ZSwapInput
-  const [outputLocalState, zswapInput] = updatedLocalState.spend(secretKeys, coin, segment);
+  const [outputLocalState, zswapInput] = updatedLocalState.spend(secretKeys, coin, segment, STATIC_TOKEN_PREIMAGE);
 
   return { outputLocalState, zswapInput };
 };

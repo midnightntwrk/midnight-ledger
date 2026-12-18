@@ -43,7 +43,7 @@ import {
   ZswapSecretKeys
 } from '@midnightntwrk/ledger';
 import { getQualifiedShieldedCoinInfo, Random, Static } from '@/test-objects';
-import { corruptSignature } from '@/test-utils';
+import { corruptSignature, STATIC_TOKEN_PREIMAGE } from '@/test-utils';
 import { SignatureKindMarker } from '@/test/utils/Markers';
 
 describe('Cryptographic Attack Vector Tests', () => {
@@ -476,7 +476,8 @@ describe('Cryptographic Attack Vector Tests', () => {
             getQualifiedShieldedCoinInfo(Static.shieldedCoinInfo(1000n)),
             invalidIndex,
             Random.contractAddress(),
-            chainState
+            chainState,
+            STATIC_TOKEN_PREIMAGE
           );
         }).toThrow('invalid index into sparse merkle tree: 0 -- write creating spend proof');
       }
