@@ -7,12 +7,33 @@
 - perf: flushing reads the stored root counts of all changed roots in one `DB::batch_get_root_counts` call rather than one `DB::get_root_count` per root, so a backend on a database server can read them in one round trip. It defaults to `DB::get_root_count` per key, and `WrappedDB` passes it through.
 - perf(layout-v2): a reference count change to a node already in the database no longer moves it into the write cache. The database keeps no reference counts, so flushing wrote nothing for such entries, yet every new node put each of its stored children there. Nodes created in memory and not yet flushed still track reference counts, which keep them until they are written.
 - perf: flushing all changes moves the pending writes out of the write cache rather than cloning them and clearing it.
-- fix: a failed `Sp::downcast` no longer leaks a metadata reference count for its root, which kept the key out of reach of the garbage collector.
-- fix: `gc_weak_pointer` now keys the `sp_cache` lookup by the concrete type of the held value, so entries are removed when the last strong reference is dropped via an upcast `Sp<dyn Any + Send + Sync>`, fixing a weak-pointer leak
-- feat: expose `StorageBackend::get_root_count`, the exact per-key GC-root count including pending in-memory updates, so a reader can check after loading a state that a root still reaches it
 - fix: `Sp::into_inner` no longer leaks an `sp_cache` entry each time it consumes the last reference to a value.
 - refactor: the `Arc` behind an `Sp` is private to a new `arena::slot` module, so it can no longer escape an `Sp` and leak its `sp_cache` entry. `Sp`'s size and layout are unchanged.
 - breaking: `test_helpers::read_sp_cache` returns `Option<Sp<T, D>>` instead of `Option<Arc<T>>`, as a bare `Arc` dropped last leaked its `sp_cache` entry.
+
+## Version `1.2.5`
+
+- fix: nodes read back from the database decode without the recursion limit.
+  In-lining is bounded by size, not depth, so a stored node can nest in-lined
+  children deeper than `serialize::RECURSION_LIMIT`; reading such a node back
+  failed, and `ParityDb::get_node` panicked. `ParityDb` and `SqlDB` now decode
+  stored nodes with `OnDiskObject::deserialize_stored` and
+  `arena::deserialize_stored_children`, which walk in-lined children with an
+  explicit stack. The bounded `<ArenaKey as Deserializable>` implementation is
+  unchanged.
+
+## Version `1.2.4`
+
+- security: decoding a storage graph (`Arena::deserialize_sp`) does work
+  linear in its size. `IrLoader` keeps each node it decodes, keyed by the hash
+  of its wire encoding, instead of looking repeat references up in the arena's
+  `Sp` cache, which keys values by their canonical encoding and so missed for
+  nodes not in normal form, re-decoding shared subgraphs once per reference.
+  A by-reference node whose re-encoding differs from its wire encoding is now
+  rejected as soon as it is decoded.
+- fix: a failed `Sp::downcast` no longer leaks a metadata reference count for its root, which kept the key out of reach of the garbage collector.
+- fix: `gc_weak_pointer` now keys the `sp_cache` lookup by the concrete type of the held value, so entries are removed when the last strong reference is dropped via an upcast `Sp<dyn Any + Send + Sync>`, fixing a weak-pointer leak
+- feat: expose `StorageBackend::get_root_count`, the exact per-key GC-root count including pending in-memory updates, so a reader can check after loading a state that a root still reaches it
 
 ## Version `1.2.3`
 
