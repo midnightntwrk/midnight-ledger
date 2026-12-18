@@ -292,6 +292,16 @@ impl<D: DB, T: Sync + Send + 'static> DB for WrappedDB<D, T> {
         self.db.get_root_count(key)
     }
 
+    fn batch_get_root_counts<I>(
+        &self,
+        keys: I,
+    ) -> std::collections::HashMap<ArenaHash<Self::Hasher>, u32>
+    where
+        I: Iterator<Item = ArenaHash<Self::Hasher>>,
+    {
+        self.db.batch_get_root_counts(keys)
+    }
+
     fn set_root_count(&mut self, key: ArenaHash<Self::Hasher>, count: u32) {
         self.db.set_root_count(key, count)
     }
@@ -352,6 +362,26 @@ impl<D: DB, T: Sync + Send + 'static> DB for WrappedDB<D, T> {
         Option<Self::ScanResumeHandle>,
     ) {
         self.db.scan(resume_from, batch_size)
+    }
+
+    #[cfg(feature = "gc-v1")]
+    fn scan_keys(
+        &self,
+        resume_from: Option<Self::ScanResumeHandle>,
+        batch_size: usize,
+    ) -> (Vec<ArenaHash<Self::Hasher>>, Option<Self::ScanResumeHandle>) {
+        self.db.scan_keys(resume_from, batch_size)
+    }
+
+    #[cfg(feature = "gc-v1")]
+    fn batch_get_children<I>(
+        &self,
+        keys: I,
+    ) -> Vec<(ArenaHash<Self::Hasher>, Vec<ArenaHash<Self::Hasher>>)>
+    where
+        I: Iterator<Item = ArenaHash<Self::Hasher>>,
+    {
+        self.db.batch_get_children(keys)
     }
 }
 

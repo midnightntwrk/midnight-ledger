@@ -22,6 +22,7 @@ use onchain_runtime_wasm::state::{
 use rand::rngs::OsRng;
 use serialize::Serializable;
 use storage::db::InMemoryDB;
+use transient_crypto::proofs::InnerProofWitness;
 use transient_crypto::proofs::KeyLocation;
 use transient_crypto::proofs::ProofPreimage;
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -80,6 +81,7 @@ impl ContractCallPrototype {
         output: JsValue,
         communication_commitment_rand: &str,
         key_location: &str,
+        inner_proofs: Option<Vec<Uint8Array>>,
     ) -> Result<ContractCallPrototype, JsError> {
         Ok(ContractCallPrototype(
             ledger::construct::ContractCallPrototype {
@@ -96,6 +98,11 @@ impl ContractCallPrototype {
                 output: from_value(output)?,
                 communication_commitment_rand: from_hex_ser(communication_commitment_rand)?,
                 key_location: KeyLocation(std::borrow::Cow::Owned(key_location.to_owned())),
+                inner_proofs: inner_proofs
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|b| InnerProofWitness::Direct(b.to_vec()))
+                    .collect(),
             },
         ))
     }
@@ -299,6 +306,7 @@ impl ContractOperationVersion {
             }
             "v3" => V::V3,
             "v4" => V::V4,
+            "v5" => V::V5,
             _ => {
                 return Err(JsError::new(&format!(
                     "unknown contract operation version: {version}"
@@ -313,6 +321,7 @@ impl ContractOperationVersion {
         match &self.0 {
             V::V3 => "v3",
             V::V4 => "v4",
+            V::V5 => "v5",
             _ => unreachable!("non exhaustive pattern should be exhaustive in this scope"),
         }
         .to_owned()
@@ -351,6 +360,7 @@ impl ContractOperationVersionedVerifierKey {
             }
             "v3" => V::V3(serialize::tagged_deserialize(&mut &raw_vk[..])?),
             "v4" => V::V4(serialize::tagged_deserialize(&mut &raw_vk[..])?),
+            "v5" => V::V5(serialize::tagged_deserialize(&mut &raw_vk[..])?),
             _ => {
                 return Err(JsError::new(&format!(
                     "unknown contract operation version: {version}"
@@ -365,6 +375,7 @@ impl ContractOperationVersionedVerifierKey {
         match &self.0 {
             V::V3(..) => "v3",
             V::V4(..) => "v4",
+            V::V5(..) => "v5",
             _ => unreachable!("non exhaustive pattern should be exhaustive in this scope"),
         }
         .to_owned()
@@ -377,6 +388,7 @@ impl ContractOperationVersionedVerifierKey {
         match &self.0 {
             V::V3(vk) => Serializable::serialize(vk, &mut buf)?,
             V::V4(vk) => Serializable::serialize(vk, &mut buf)?,
+            V::V5(vk) => Serializable::serialize(vk, &mut buf)?,
             _ => unreachable!("non exhaustive pattern should be exhaustive in this scope"),
         }
         Ok(Uint8Array::from(&buf[..]))

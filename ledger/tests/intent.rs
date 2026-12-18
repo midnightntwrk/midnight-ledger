@@ -22,6 +22,7 @@ use midnight_ledger::construct::{ContractCallPrototype, PreTranscript, partition
 use midnight_ledger::error::MalformedTransaction;
 use midnight_ledger::error::TransactionApplicationError;
 use midnight_ledger::prove::Resolver;
+use midnight_ledger::proving_versions::VersionedProvingProvider;
 use midnight_ledger::structure::ReplayProtectionState;
 use midnight_ledger::structure::{
     ContractDeploy, INITIAL_PARAMETERS, Intent, LedgerState, Signature, SigningKey, Transaction,
@@ -32,7 +33,7 @@ use midnight_ledger::test_utilities::{
 };
 use midnight_ledger::verify::WellFormedStrictness;
 use midnight_ledger::{structure::StandardTransaction, test_utilities::TestState};
-use midnight_ledger_v9 as midnight_ledger;
+use midnight_ledger_v10 as midnight_ledger;
 use onchain_runtime::cost_model::INITIAL_COST_MODEL;
 use onchain_runtime::ops::Key;
 use onchain_runtime::result_mode::{ResultModeGather, ResultModeVerify};
@@ -54,7 +55,6 @@ use storage::db::InMemoryDB;
 use storage::storage::HashMap;
 use transient_crypto::commitment::PureGeneratorPedersen;
 use transient_crypto::proofs::KeyLocation;
-use zkir_v2::LocalProvingProvider;
 
 lazy_static! {
     static ref RESOLVER: Resolver = test_resolver("fallible");
@@ -588,6 +588,7 @@ async fn balanced_utxos_1_intent() {
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),
@@ -804,6 +805,7 @@ async fn intents_cannot_balance_across_segments() {
     .unwrap();
     assert!(transcripts_1[0].1.is_none());
     let call_1 = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),
@@ -900,6 +902,7 @@ async fn intents_cannot_balance_across_segments() {
     .unwrap();
     assert!(transcripts_2[0].1.is_none());
     let call_2 = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),
@@ -1098,6 +1101,7 @@ async fn causality_check_sanity_check() {
         .clone()
         .unwrap();
     let call_1 = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),
@@ -1209,6 +1213,7 @@ async fn causality_check_sanity_check() {
         .clone()
         .unwrap();
     let call_2 = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),
@@ -1402,6 +1407,7 @@ async fn imbalanced_utxos_1_intent() {
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),
@@ -1593,6 +1599,7 @@ async fn imbalanced_utxos_1_intent_fallible() {
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),
@@ -2154,7 +2161,7 @@ fn gen_unshielded_offer(rng: &mut StdRng) -> (SigningKey, UnshieldedOffer<Signat
 
 async fn setup() -> (
     StdRng,
-    LocalProvingProvider<'static, StdRng, Resolver, Resolver>,
+    VersionedProvingProvider<'static, StdRng, Resolver, Resolver>,
     ContractCallPrototype<InMemoryDB>,
     LedgerState<InMemoryDB>,
 ) {
@@ -2162,7 +2169,7 @@ async fn setup() -> (
     // Initial states
     let mut state: TestState<InMemoryDB> = TestState::new(&mut rng);
 
-    let prover = LocalProvingProvider {
+    let prover = VersionedProvingProvider {
         rng: rng.split(),
         resolver: &*RESOLVER,
         params: &*RESOLVER,
@@ -2236,6 +2243,7 @@ async fn setup() -> (
         .clone()
         .unwrap();
     let call = ContractCallPrototype {
+        inner_proofs: vec![],
         address: addr,
         entry_point: b"count"[..].into(),
         op: count_op.clone(),

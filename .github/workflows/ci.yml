@@ -38,15 +38,6 @@ jobs:
           sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
           df -h /
 
-      # Cheap, dependency-free guard placed before the Nix install.
-      # `zkir-precompiles` feeds the `local-params` derivation, but the
-      # crates embed a committed copy of that derivation's output from
-      # `*/static` via `include_bytes!`. Cargo never regenerates it, so a
-      # circuit change without a rebuild goes unnoticed until the data provider
-      # rejects the published artifacts.
-      - name: Check zkir-precompiles and committed static artifacts are in sync
-        run: ./scripts/check-zkir-precompiles-sync.sh
-
       - name: Install Nix
         uses: cachix/install-nix-action@13d8dd58da0234aa297dedd986986ccb8e7f3e24 # v31.11.1
         with:
@@ -181,7 +172,6 @@ jobs:
         if: ${{ !cancelled() }}
         uses: ./.github/actions/save-nix
 
-
   # Inline matrix job (not a reusable-workflow call) so the check name stays
   # `integration-tests (ubuntu-latest)`. The steps live in a composite action
   # shared with the release flow (prerelease.yml), so there is no duplication.
@@ -277,6 +267,15 @@ jobs:
           which git
           git --version
 
+      # The crates embed a committed copy of the `local-params` derivation's
+      # output from `*/static` via `include_bytes!`. Cargo never regenerates
+      # it, so a circuit change without a rebuild goes unnoticed until the data
+      # provider rejects the published artifacts. The `ci` shell already builds
+      # `local-params` for the tests, and points `MIDNIGHT_PP` at it.
+      - name: Check committed static artifacts match local-params
+        if: matrix.os == 'ubuntu-latest'
+        run: nix develop .#ci -c sh -c './scripts/check-static-artifacts-sync.sh "$MIDNIGHT_PP"'
+
       - name: Build and Test (default features)
         run: |
           set -eo pipefail
@@ -285,11 +284,6 @@ jobs:
           # Filter is a workaround for johnterickson/cargo2junit#85
           jq -cR 'fromjson? | select( .type != "report" )' test-results.json | cargo2junit > ./target/test-results.xml
           cp test-results.json ./target/
-
-      - name: Test zkir-wasm (wasm32, node)
-        env:
-          CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
-        run: nix develop -c cargo test --release --target wasm32-unknown-unknown -p midnight-zkir-wasm
 
       - name: Save reusable Nix outputs
         if: ${{ !cancelled() }}

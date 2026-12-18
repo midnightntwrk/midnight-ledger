@@ -1,5 +1,22 @@
 # `midnight-onchain-runtime` Changelog
 
+## Version `5.0.0`
+
+Covers `onchain-state` `5.0.0` and `onchain-vm` `5.0.0`.
+
+- breaking: depend on `storage` 4.0.0, whose `Map`, `HashMap` and `Array`
+  types appear in the public API of `onchain-state` and `onchain-vm`.
+  `storage` 4.0.0 builds canonical Merkle Patricia tries, so contract state
+  can differ in structure and hash from what `storage` 3.x builds.
+- breaking: pull in breaking transient-crypto changes. `ContractOperation`
+  gains a `v4` slot for a `verifier-key[v8]` key. The `v3` slot keeps the
+  `verifier-key[v7]` key it holds on ledger 9. The tags move to
+  `contract-operation[v7]` and `contract-state[v9]`.
+- breaking: `ContractOperation.verifierKey` puts a key in the slot its tag
+  names, and returns the newest key the operation holds.
+- feat: `proofDataIntoSerializedPreimage` takes the inner proofs a circuit's
+  `verify_proof` instructions consume, and emits a `proof-preimage[v2]`.
+
 ## Version `4.0.1`
 
 - security: sizing shared transcript programs and state values takes time

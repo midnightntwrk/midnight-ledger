@@ -24,12 +24,30 @@ describe('Ledger API - VerifierKeyInsert', () => {
    */
   test('should construct with operation and verifier key', () => {
     const operation = 'test_operation';
-    const verifierKey = new ContractOperationVersionedVerifierKey('v3', TestResource.operationVerifierKey());
+    const verifierKey = new ContractOperationVersionedVerifierKey('v5', TestResource.operationVerifierKey());
 
     const verifierKeyInsert = new VerifierKeyInsert(operation, verifierKey);
 
     expect(verifierKeyInsert.operation).toEqual(operation);
     expect(verifierKeyInsert.vk.toString()).toEqual(verifierKey.toString());
     expect(verifierKeyInsert.toString()).toEqual(operation);
+  });
+
+  /**
+   * @given An operation name and a versioned verifier key of each version
+   * @when Creating a VerifierKeyInsert
+   * @then Should store the key with its version
+   */
+  test.each([
+    ['v3', 6],
+    ['v4', 7],
+    ['v5', 8]
+  ] as const)('should construct with a %s verifier key', (version, keyVersion) => {
+    const verifierKey = new ContractOperationVersionedVerifierKey(version, TestResource.realVerifierKey(keyVersion));
+
+    const verifierKeyInsert = new VerifierKeyInsert('operation', verifierKey);
+
+    expect(verifierKeyInsert.vk.version).toEqual(version);
+    expect(verifierKeyInsert.vk.rawVk).toEqual(verifierKey.rawVk);
   });
 });
