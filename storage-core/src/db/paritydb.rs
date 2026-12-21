@@ -16,7 +16,7 @@ use std::{collections::HashMap, fmt::Debug, marker::PhantomData, ops::Deref, syn
 
 #[cfg(feature = "proptest")]
 use proptest::prelude::*;
-use serialize::{Deserializable, Serializable};
+use serialize::Serializable;
 
 use parity_db;
 #[allow(deprecated)]
@@ -236,8 +236,8 @@ impl<
             .get(COLUMN_OFFSET + NODE_COLUMN, &key.0)
             .expect("failed to get from db")
             .map(|bytes| {
-                OnDiskObject::<Self::Hasher>::deserialize(&mut &bytes[..], 0)
-                    .expect("Failed to deserialize OnDiskObject")
+                OnDiskObject::<Self::Hasher>::deserialize_stored(&mut &bytes[..])
+                    .unwrap_or_else(|e| panic!("Failed to decode stored node {key:?}: {e}"))
             })
     }
 
@@ -418,8 +418,8 @@ impl<
         self.scan_with(resume_from, batch_size, |k, v| {
             (
                 k,
-                OnDiskObject::<Self::Hasher>::deserialize(&mut &v[..], 0)
-                    .expect("Failed to deserialize OnDiskObject"),
+                OnDiskObject::<Self::Hasher>::deserialize_stored(&mut &v[..])
+                    .expect("Failed to decode stored node"),
             )
         })
     }
