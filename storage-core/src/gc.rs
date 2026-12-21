@@ -75,17 +75,21 @@ impl RunningBenchmark {
         if budget.is_zero() {
             return None;
         }
+        // Take at least one key: the model only learns from sweep batches.
         match self.scan_model.predict(budget.as_micros() as f64) {
             Some(batch) if batch > BATCH_LIMIT as f64 => Some(BATCH_LIMIT),
-            Some(batch) if batch > 1f64 => Some(batch.ceil() as usize),
+            Some(batch) if batch > 0f64 => Some(batch.ceil() as usize),
             None => Some(DEFAULT_BATCH_SIZE),
             Some(_) => None,
         }
     }
 
     fn scan_batch_measurement(&mut self, batch_size: usize, took: Duration) {
-        self.scan_model
-            .measure(took.as_micros() as f64, batch_size as f64);
+        // An empty batch says nothing about the time per key.
+        if batch_size > 0 {
+            self.scan_model
+                .measure(took.as_micros() as f64, batch_size as f64);
+        }
     }
 }
 
@@ -512,6 +516,23 @@ mod tests {
                 .chain(self.noisy.then(|| (hash(2), vec![hash(3), hash(4)])))
                 .collect()
         }
+    }
+
+    #[test]
+    fn empty_sweep_batch_keeps_the_default_scan_batch_size() {
+        let mut bench = super::RunningBenchmark::default();
+        bench.scan_batch_measurement(0, Duration::from_millis(1));
+        assert_eq!(
+            bench.scan_batch_size(Duration::from_secs(1)),
+            Some(super::DEFAULT_BATCH_SIZE)
+        );
+    }
+
+    #[test]
+    fn sweep_batch_slower_than_the_budget_still_scans_one_key() {
+        let mut bench = super::RunningBenchmark::default();
+        bench.scan_batch_measurement(1, Duration::from_secs(2));
+        assert_eq!(bench.scan_batch_size(Duration::from_secs(1)), Some(1));
     }
 
     #[test]
