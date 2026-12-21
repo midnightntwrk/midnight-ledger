@@ -16,10 +16,8 @@ use crate::ciphertext_to_field;
 #[cfg(any(feature = "proof-verifying", test))]
 use crate::compact_slots::*;
 use crate::error::MalformedOffer;
-#[cfg(any(feature = "proof-verifying", test))]
 use crate::filter_invalid;
 use crate::structure::*;
-#[cfg(feature = "proof-verifying")]
 use base_crypto::fab::AlignedValue;
 #[cfg(test)]
 use coin_structure::contract::ContractAddress;
@@ -44,10 +42,10 @@ use transient_crypto::repr::FieldRepr;
 #[allow(unused_imports)]
 use is_sorted::IsSorted;
 #[cfg(any(feature = "proof-verifying", test))]
-use midnight_onchain_runtime::ops::{Key, Op};
+use midnight_onchain_runtime::ops::Key;
+use midnight_onchain_runtime::ops::Op;
 #[cfg(any(feature = "proof-verifying", test))]
 use midnight_onchain_runtime::program_fragments::*;
-#[cfg(feature = "proof-verifying")]
 use midnight_onchain_runtime::result_mode::{ResultModeGather, ResultModeVerify};
 #[cfg(any(feature = "proof-verifying", test))]
 use midnight_onchain_runtime::state::StateValue;
@@ -76,7 +74,6 @@ lazy_static! {
             .expect("Zswap Sign VK should be valid");
 }
 
-#[cfg(feature = "proof-verifying")]
 pub fn with_outputs<
     'a,
     A: Iterator<Item = Op<ResultModeGather, D>> + 'a,
