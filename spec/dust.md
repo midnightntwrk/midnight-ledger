@@ -414,7 +414,7 @@ fn updated_value(
     // There are up to four linear segments:
     // 1. Generating (from inp.ctime to tfull, the time dust fills to the cap)
     // 2. Constant full (from tfull to gen.dtime)
-    // 3. Decaying (from gen.dtime to tempty, the time dust reaches zero)
+    // 3. Decaying (from max(gen.dtime, inp.ctime) to tempty, the time dust reaches zero)
     // 4. Constant empty (from tempty onwards)
     //
     // If gen.dtime <= tfull, phase 2 doesn't occur.
@@ -434,7 +434,7 @@ fn updated_value(
     let value_phase_12 = clamp(value_phase_1_unchecked, inp.initial_value, vfull);
     // Again, we aren't constraining the end to be after the start, instead
     // we're clamping the output to the reasonable region of outputs.
-    let tstart_phase_3 = gen.dtime;
+    let tstart_phase_3 = max(gen.dtime, inp.ctime);
     let tend_phase_3 = now;
     let value_phase_3_unchecked = value_phase_12 - (tend_phase_3 - tstart_phase_3).as_seconds() * rate;
     let value_phase_3 = clamp(value_phase_3_unchecked, 0, value_phase_12);

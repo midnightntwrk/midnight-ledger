@@ -38,6 +38,7 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 - fix: an unproven transaction's size estimate counts 5,392 bytes per contract call proof, the size of a `compactc`-compiled call's largest proof, up from the 4,835 of a Zswap input proof, so fees paid before proving cover the proven call. Transcript partitioning assumes calls' proofs of at least 2,912 bytes, the smallest a call can have.
 - breaking: proving the built-in Zswap circuits needs a ZKIR v4 prover: `zswap::prove::zkir_v2::ZkirV2ProvingProvider` is removed, and `zswap::prove::zkir_v4::ZkirV4ProvingProvider` added. Zswap's `SPEND_VK`, `OUTPUT_VK` and `SIGN_VK` are `transient_crypto::proofs::VerifierKey`s.
 - chore: `local-params` and `test-artifacts` compile the Compact sources with `compactc` again, replacing the precompiled ZKIR in `zkir-precompiles`. The test contracts now compile to ZKIR v3.
+- breaking: Dust decay starts at the later of the backing Night's spend time and the Dust UTXO's creation time, in `DustOutput::updated_value`, the circuit in `ledger/dust.compact` and `spec/dust.md`. A UTXO re-spent after its Night was spent no longer decays again over the time before its creation (midnight-ledger#911). This changes the Dust spend circuit and its verifier key, so it is a consensus change; the static data version moves to 12, and `dust/12` and `zswap/12` must be published.
 
 ## Unreleased (Ledger 9)
 

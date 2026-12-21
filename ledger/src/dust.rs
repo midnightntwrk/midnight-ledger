@@ -433,7 +433,7 @@ impl DustOutput {
         // There are up to four linear segments:
         // 1. Generating (from inp.ctime to tfull, the time dust fills to the cap)
         // 2. Constant full (from tfull to gen.dtime)
-        // 3. Decaying (from gen.dtime to tempty, the time dust reaches zero)
+        // 3. Decaying (from max(gen.dtime, self.ctime) to tempty, the time dust reaches zero)
         // 4. Constant empty (from tempty onwards)
         //
         // If gen.dtime <= tfull, phase 2 doesn't occur.
@@ -464,7 +464,7 @@ impl DustOutput {
         let value_phase_12 = u128::min(value_phase_1_unchecked, vfull);
         // Again, we aren't constraining the end to be after the start, instead
         // we're clamping the output to the reasonable region of outputs.
-        let tstart_phase_3 = gen_info.dtime;
+        let tstart_phase_3 = Timestamp::max(gen_info.dtime, self.ctime);
         let tend_phase_3 = now;
         let dt_phase_3 = (tend_phase_3 - tstart_phase_3).as_seconds();
         let dt_phase_3 = if dt_phase_3 >= 0 {
