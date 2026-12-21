@@ -20,6 +20,7 @@ import {
   type Proof,
   type SignatureEnabled,
   type ProvingKeyMaterial,
+  type ProvingProvider,
   createProvingPayload,
   createCheckPayload,
   parseCheckResult
@@ -33,6 +34,7 @@ import fs from 'fs';
 import path from 'path';
 import { Worker } from 'worker_threads';
 import { useWasmProving } from './config';
+import { isTestCircuit, TestResource } from './test-objects';
 
 export const cache = new Cache<string, Transaction<SignatureEnabled, Proof, PreBinding>>(256);
 let proofServerUrl: string = 'not started';
@@ -151,10 +153,14 @@ const proofServerRequest = async (endpoint: string, payload: Uint8Array): Promis
     if (e instanceof Error) {
       logger.warn(`Axios all retries failed: ${e.message}`);
     }
+    // The server explains a rejected request in the body; keep it so callers can tell failures apart.
+    response = axios.isAxiosError(e) ? e.response : undefined;
   }
   if (response?.status !== 200) {
-    logger.warn(`Request failed: status=${response?.status}, text=${response?.statusText}, data=${response?.data}`);
-    throw new Error(response?.statusText);
+    const body = response?.data ? Buffer.from(response.data).toString('utf8') : '';
+    const message = `proof server /${endpoint} failed: status=${response?.status} ${response?.statusText ?? ''}: ${body}`;
+    logger.warn(message);
+    throw new Error(message);
   }
   return response.data;
 };
@@ -162,17 +168,19 @@ const proofServerRequest = async (endpoint: string, payload: Uint8Array): Promis
 export const prove = async (
   tx: Transaction<SignatureEnabled, PreProof, PreBinding>
 ): Promise<Transaction<SignatureEnabled, Proof, PreBinding>> => {
-  let proven;
-  if (useWasmProving) {
-    proven = await tx.prove(wasmProverWorker, CostModel.initialCostModel());
-  } else {
-    proven = await tx.prove(serverProver, CostModel.initialCostModel());
-  }
-  // NOTE: If this starts throwing errors... That's not too surprising, this
-  // *should* error if transactions have contract calls. Those aren't in the
-  // IT-tests today; the only reason this *isn't* behind a `try` block is to
-  // make sure this isn't *always* erroring.
-  const mockProven = tx.mockProve();
+  // Mock proving only knows the built-in circuits, so the fee cross-check cannot cover test circuits.
+  let usesTestCircuit = false;
+  const prover: ProvingProvider = useWasmProving ? wasmProverWorker : serverProver;
+  const proven = await tx.prove(
+    {
+      ...prover,
+      prove: (serializedPreimage: Uint8Array, keyLocation: string, overwriteBindingInput?: bigint) => {
+        usesTestCircuit ||= isTestCircuit(keyLocation);
+        return prover.prove(serializedPreimage, keyLocation, overwriteBindingInput);
+      }
+    },
+    CostModel.initialCostModel()
+  );
   const bound = proven.bind();
   const errToUndefined = <T>(f: () => T): T | undefined => {
     try {
@@ -181,7 +189,8 @@ export const prove = async (
       return undefined;
     }
   };
-  const feesMock = errToUndefined(() => mockProven.fees(LedgerParameters.initialParameters()));
+  const mockProven = usesTestCircuit ? undefined : tx.mockProve();
+  const feesMock = errToUndefined(() => mockProven?.fees(LedgerParameters.initialParameters()));
   const feesBound = errToUndefined(() => bound.fees(LedgerParameters.initialParameters()));
   // There may be small amounts of drift because the real transaction's
   // binding commitment might be a byte smaller depending on proof
@@ -205,10 +214,10 @@ export const stopProofServer = () => {
   return stopProofServerBinary();
 };
 
-// NOTE: currently assumes that we never need to supply a key :/
-const serverProver = {
+// Built-in keys are resolved by the server itself; only test circuits travel with the request.
+const serverProver: ProvingProvider = {
   check: async (serializedPreimage: Uint8Array, keyLocation: string): Promise<(bigint | undefined)[]> => {
-    const payload = createCheckPayload(serializedPreimage);
+    const payload = createCheckPayload(serializedPreimage, TestResource.circuitAt(keyLocation)?.ir);
     const result = await proofServerRequest('check', payload);
     return parseCheckResult(result);
   },
@@ -217,10 +226,14 @@ const serverProver = {
     keyLocation: string,
     overwriteBindingInput?: bigint
   ): Promise<Uint8Array> => {
-    const payload = createProvingPayload(serializedPreimage, overwriteBindingInput);
+    const payload = createProvingPayload(
+      serializedPreimage,
+      overwriteBindingInput,
+      TestResource.circuitAt(keyLocation)
+    );
     return proofServerRequest('prove', payload);
   },
-  lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => undefined
+  lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => TestResource.circuitAt(keyLocation)
 };
 
 const callProverWorker = (op: 'check' | 'prove', args: any[]): Promise<any> => {
@@ -252,5 +265,5 @@ const wasmProverWorker = {
     console.log(`finished individual proof in ${(tn - t0) / 1000}s`);
     return result;
   },
-  lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => undefined
+  lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => TestResource.circuitAt(keyLocation)
 };

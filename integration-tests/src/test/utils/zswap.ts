@@ -71,10 +71,10 @@ export function evolveFrom(domainSep: Uint8Array, value: bigint, type: RawTokenT
   const thAlignment: Alignment = [ATOM_FIELD, ATOM_FIELD];
   const thValue: Value = transientHash(thAlignment, [domainSep, degrade]);
   const evolvedNonce = upgradeFromTransient(thValue)[0];
-  const updatedEvolvedNonce = new Uint8Array(evolvedNonce.length + 1);
-  updatedEvolvedNonce.set(evolvedNonce, 0);
-  updatedEvolvedNonce[updatedEvolvedNonce.length] = 0;
-  const evolvedNonceAsNonce: Nonce = Buffer.from(updatedEvolvedNonce).toString('hex');
+  // The atom comes back with trailing zero bytes trimmed; a nonce is always 32 bytes.
+  const paddedNonce = new Uint8Array(32);
+  paddedNonce.set(evolvedNonce, 0);
+  const evolvedNonceAsNonce: Nonce = Buffer.from(paddedNonce).toString('hex');
   return {
     nonce: evolvedNonceAsNonce,
     type,

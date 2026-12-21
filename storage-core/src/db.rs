@@ -270,6 +270,23 @@ pub trait DB: Default + Sync + Send + Debug + DummyArbitrary + 'static {
     /// root. Returns 0 if the node is not a GC root.
     fn get_root_count(&self, key: &ArenaHash<Self::Hasher>) -> u32;
 
+    /// The root count of each of `keys`, as [`DB::get_root_count`] gives it.
+    ///
+    /// The default calls [`DB::get_root_count`] per key. Backends with a per-query cost, such as a
+    /// round trip to a database server, should override it to read the counts together.
+    ///
+    /// The result should contain every key, with 0 for a key that is not a root.
+    fn batch_get_root_counts<I>(&self, keys: I) -> HashMap<ArenaHash<Self::Hasher>, u32>
+    where
+        I: Iterator<Item = ArenaHash<Self::Hasher>>,
+    {
+        keys.map(|key| {
+            let count = self.get_root_count(&key);
+            (key, count)
+        })
+        .collect()
+    }
+
     /// Set the root count of the node with key `key` to `count`. If `count` is
     /// 0, the node will no longer be a GC root.
     fn set_root_count(&mut self, key: ArenaHash<Self::Hasher>, count: u32);
@@ -299,6 +316,46 @@ pub trait DB: Default + Sync + Send + Debug + DummyArbitrary + 'static {
         Vec<(ArenaHash<Self::Hasher>, OnDiskObject<Self::Hasher>)>,
         Option<Self::ScanResumeHandle>,
     );
+
+    #[cfg(feature = "gc-v1")]
+    /// Keys-only [`scan`](DB::scan), with the same resume semantics. The default loads and
+    /// drops the objects; override where keys can be enumerated without loading values.
+    fn scan_keys(
+        &self,
+        resume_from: Option<Self::ScanResumeHandle>,
+        batch_size: usize,
+    ) -> (Vec<ArenaHash<Self::Hasher>>, Option<Self::ScanResumeHandle>) {
+        let (nodes, handle) = self.scan(resume_from, batch_size);
+        (nodes.into_iter().map(|(k, _)| k).collect(), handle)
+    }
+
+    #[cfg(feature = "gc-v1")]
+    /// The by-reference children ([`ArenaKey::refs`]) of each of `keys`; a key that is not stored
+    /// may be left out. The default loads whole objects; override where children are stored apart
+    /// from the payload.
+    ///
+    /// Reachability is determined from these lists, so they must be exact. The exception: a node
+    /// never returned by [`DB::scan_keys`], with all its descendants, may report none, and must
+    /// stay excluded until any garbage collection relying on that completes.
+    fn batch_get_children<I>(
+        &self,
+        keys: I,
+    ) -> Vec<(ArenaHash<Self::Hasher>, Vec<ArenaHash<Self::Hasher>>)>
+    where
+        I: Iterator<Item = ArenaHash<Self::Hasher>>,
+    {
+        self.batch_get_nodes(keys)
+            .into_iter()
+            .map(|(key, node)| {
+                let children = node
+                    .iter()
+                    .flat_map(|node| node.children.iter())
+                    .flat_map(|child| child.refs_iter().cloned())
+                    .collect();
+                (key, children)
+            })
+            .collect()
+    }
 }
 
 /// A dubious default implementation of `DB::batch_update`.
@@ -987,5 +1044,93 @@ mod tests {
         assert_eq!(db.get_node(&k1).unwrap(), n1.into_obj());
         n2.insert_into_db(&mut db);
         assert_eq!(db.get_node(&k1).unwrap(), n2.into_obj());
+    }
+
+    /// `scan_keys` yields exactly the keys `scan` yields, across resumes, and
+    /// `batch_get_children` yields exactly the references of the children `batch_get_nodes` yields
+    /// for every stored key, and none for a missing key, which it may also leave out. Backends
+    /// overriding either must keep this.
+    #[cfg(feature = "gc-v1")]
+    fn test_keys_and_children_match_objects<D: DB<Hasher = DefaultHasher>>(db: &mut D) {
+        let leaf = RawNode::new(&[0], 0, vec![]);
+        let mut nodes = vec![leaf];
+        for i in 1..60u8 {
+            let prev = &nodes[nodes.len() - 1];
+            let n = RawNode::new(&[i], 0, vec![prev]);
+            nodes.push(n);
+        }
+        for n in nodes.iter() {
+            n.insert_into_db(db);
+        }
+
+        for batch in [1usize, 7, 1000] {
+            let (mut from_scan, mut from_keys) = (vec![], vec![]);
+            let (mut h_scan, mut h_keys) = (None, None);
+            loop {
+                let (objs, h) = db.scan(h_scan, batch);
+                from_scan.extend(objs.into_iter().map(|(k, _)| k));
+                h_scan = h;
+                let (keys, h) = db.scan_keys(h_keys, batch);
+                from_keys.extend(keys);
+                h_keys = h;
+                if h_scan.is_none() && h_keys.is_none() {
+                    break;
+                }
+                assert!(
+                    h_scan.is_some() && h_keys.is_some(),
+                    "resume handles diverge"
+                );
+            }
+            assert_eq!(from_scan, from_keys, "batch {batch}");
+            assert_eq!(from_keys.len(), nodes.len());
+        }
+
+        let missing = ArenaHash::<DefaultHasher>::_from_bytes(&[0xff; 32]);
+        let keys: Vec<_> = nodes
+            .iter()
+            .map(|n| n.key.clone())
+            .chain([missing.clone()])
+            .collect();
+        let objs = db.batch_get_nodes(keys.iter().cloned());
+        let children = db
+            .batch_get_children(keys.iter().cloned())
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+        for (key, obj) in objs {
+            let refs = obj
+                .iter()
+                .flat_map(|o| o.children.iter())
+                .flat_map(|c| c.refs_iter().cloned())
+                .collect::<Vec<_>>();
+            match obj {
+                Some(_) => assert_eq!(children.get(&key), Some(&refs), "stored key"),
+                None => assert!(
+                    children.get(&key).is_none_or(Vec::is_empty),
+                    "missing key reports no children"
+                ),
+            }
+        }
+        assert!(db.get_node(&missing).is_none());
+    }
+
+    #[cfg(feature = "gc-v1")]
+    #[test]
+    fn keys_and_children_match_objects_inmemorydb() {
+        let mut db = InMemoryDB::<DefaultHasher>::default();
+        test_keys_and_children_match_objects(&mut db);
+    }
+
+    #[cfg(all(feature = "gc-v1", feature = "parity-db"))]
+    #[test]
+    fn keys_and_children_match_objects_paritydb() {
+        let mut db = crate::db::ParityDb::<DefaultHasher>::default();
+        test_keys_and_children_match_objects(&mut db);
+    }
+
+    #[cfg(all(feature = "gc-v1", feature = "sqlite"))]
+    #[test]
+    fn keys_and_children_match_objects_sqldb() {
+        let mut db = crate::db::SqlDB::<DefaultHasher>::memory();
+        test_keys_and_children_match_objects(&mut db);
     }
 }

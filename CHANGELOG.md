@@ -44,9 +44,11 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 - fix: an unproven transaction's size estimate counts 5,392 bytes per contract call proof, the size of a `compactc`-compiled call's largest proof, up from the 4,835 of a Zswap input proof, so fees paid before proving cover the proven call. Transcript partitioning assumes calls' proofs of at least 2,912 bytes, the smallest a call can have.
 - breaking: proving the built-in Zswap circuits needs a ZKIR v4 prover: `zswap::prove::zkir_v2::ZkirV2ProvingProvider` is removed, and `zswap::prove::zkir_v4::ZkirV4ProvingProvider` added. Zswap's `SPEND_VK`, `OUTPUT_VK` and `SIGN_VK` are `transient_crypto::proofs::VerifierKey`s.
 - chore: `local-params` and `test-artifacts` compile the Compact sources with `compactc` again, replacing the precompiled ZKIR in `zkir-precompiles`. The test contracts now compile to ZKIR v3.
+- fix: `ledger`, `onchain-state` and `proof-server` require `transient-crypto` 2.x at `^2.2.1` (as `transient-crypto-2`, also in `ledger-wasm`) and 3.x at `^3.1.1` (as `transient-crypto-3`), which reject malformed verifier keys instead of panicking.
 
 ## Unreleased (Ledger 9)
 
+- fix: `ledger`, `ledger-wasm`, `zswap` and `onchain-state` require `transient-crypto` 2.x at `^2.2.1` (as `transient-crypto-old`), which rejects malformed V2 verifier keys instead of panicking.
 - fix: proof-server image passes trailing `docker run` arguments to the server (`docker run <image> -v` now works; previously the `bash -c` entrypoint silently dropped them). The old `midnight-proof-server ...` command forms still work.
 - feat: proof-server image sets `MIDNIGHT_PP=/var/cache/midnight/zk-params`; mount a volume there to skip the param download on restart.
 - chore: zkir v3 (the external `midnight-zkir`) moves to `3.2.1`, now resolved from crates.io.

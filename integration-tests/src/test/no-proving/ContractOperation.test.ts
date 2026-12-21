@@ -93,4 +93,74 @@ describe('Ledger API - ContractOperation', () => {
 
     assertSerializationSuccess(operation!);
   });
+
+  describe('with real verifier keys of every version', () => {
+    const KEY_VERSIONS = [6, 7, 8] as const;
+    const ORDERS = [
+      [6, 7, 8],
+      [8, 7, 6],
+      [7, 8, 6],
+      [8, 6, 7]
+    ] as const;
+
+    /**
+     * @given The verifier key of a circuit keyed with each supported key version
+     * @when Setting it as the operation verifier key
+     * @then Should read back the same bytes, also after a serialization round trip
+     */
+    test.each(KEY_VERSIONS)('should hold a real verifier-key[v%i] through a round trip', (keyVersion) => {
+      const key = TestResource.realVerifierKey(keyVersion);
+      const contractOperation = new ContractOperation();
+      contractOperation.verifierKey = key;
+
+      const deserialized = ContractOperation.deserialize(contractOperation.serialize());
+
+      expect(contractOperation.verifierKey).toEqual(key);
+      expect(deserialized.verifierKey).toEqual(key);
+      expect(deserialized.toString()).toEqual(contractOperation.toString());
+    });
+
+    /**
+     * @given An operation given a key of every version, in different orders
+     * @when Reading its verifier key, also after a serialization round trip
+     * @then Should expose the verifier-key[v8], whatever the order
+     */
+    test.each(ORDERS)('should expose the newest key when set in order v%i, v%i, v%i', (...order) => {
+      const contractOperation = new ContractOperation();
+      order.forEach((keyVersion) => {
+        contractOperation.verifierKey = TestResource.realVerifierKey(keyVersion);
+      });
+
+      expect(contractOperation.verifierKey).toEqual(TestResource.realVerifierKey(8));
+      expect(ContractOperation.deserialize(contractOperation.serialize()).verifierKey).toEqual(
+        TestResource.realVerifierKey(8)
+      );
+    });
+
+    /**
+     * @given An operation holding a key of one version
+     * @when Setting a key of an older version
+     * @then Should keep exposing the newer key
+     */
+    test('should not let an older key replace a newer one', () => {
+      const contractOperation = new ContractOperation();
+      contractOperation.verifierKey = TestResource.realVerifierKey(7);
+      contractOperation.verifierKey = TestResource.realVerifierKey(6);
+
+      expect(contractOperation.verifierKey).toEqual(TestResource.realVerifierKey(7));
+    });
+
+    /**
+     * @given An operation holding a key of one version
+     * @when Setting a different key of the same version
+     * @then Should expose the key set last
+     */
+    test('should replace a key by another of the same version', () => {
+      const contractOperation = new ContractOperation();
+      contractOperation.verifierKey = TestResource.realVerifierKey(8);
+      contractOperation.verifierKey = TestResource.operationVerifierKey();
+
+      expect(contractOperation.verifierKey).toEqual(TestResource.operationVerifierKey());
+    });
+  });
 });
