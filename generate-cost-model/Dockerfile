@@ -1,4 +1,4 @@
-FROM rust:1.91.1-alpine3.23@sha256:45c1c35cd364b8055e9e86f8ecd3e8c874b2dcb658d8a4f94b5d111aa0d651a2
+FROM rust:1.100.0-alpine3.23@sha256:9577a4edf61be25721f5fa4006ad463b83ea52c0a17c6e6b673c72c794aee738
 USER 1000:1000
 WORKDIR /cost-model
 COPY ./ ./
