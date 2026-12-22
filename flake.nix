@@ -25,7 +25,7 @@
     zkir-v3.url = "github:midnightntwrk/midnight-zkir/zkir-v3";
     zkir-v3.inputs.nixpkgs.follows = "nixpkgs";
     zkir-v3.inputs.fenix.follows = "fenix";
-    zkir-v4.url = "github:midnightntwrk/midnight-zkir/zkir-4.0.0-rc.1";
+    zkir-v4.url = "github:midnightntwrk/midnight-zkir/zkir-4.0.0-rc.2";
     zkir-v4.inputs.nixpkgs.follows = "nixpkgs";
     zkir-v4.inputs.fenix.follows = "fenix";
     compactc = {

@@ -1,4 +1,4 @@
-[**@midnight/ledger v1.0.2-rc.0**](../README.md)
+[**@midnight/ledger v1.0.0-rc.0**](../README.md)
 
 ***
 
@@ -23,7 +23,8 @@ new ContractCallPrototype(
    input, 
    output, 
    communication_commitment_rand, 
-   key_location): ContractCallPrototype;
+   key_location, 
+   inner_proofs?): ContractCallPrototype;
 ```
 
 #### Parameters
@@ -92,6 +93,15 @@ for this call
 
 An identifier for how the key for this call may be
 looked up
+
+##### inner\_proofs?
+
+`Uint8Array`\<`ArrayBufferLike`\>[]
+
+The proofs this call's circuit verifies in-circuit,
+one per `inner_proof` instruction in instruction order, each the raw proof
+bytes. An instruction whose guard is false still takes an entry, which may
+be empty.
 
 #### Returns
 
