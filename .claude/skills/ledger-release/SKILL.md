@@ -179,6 +179,45 @@ The real run waits for a human **twice**:
 gh run list --workflow publish.yml --limit 3
 ```
 
+### The npm run uses the default branch's workflow
+
+`prerelease.yml` dispatches `publish.yml` without `--ref`, so GitHub runs the copy on
+the default branch, not the one on `ledger-N`. If that copy's `all` lists a package
+this line does not have, the run publishes the others and then fails, which blocks
+the GitHub Release. This happened on ledger-10, which dropped `zkir-wasm` while the
+default branch (`ledger-9`) still builds it. Compare the two before publishing:
+
+```bash
+git fetch origin "$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
+git show FETCH_HEAD:.github/workflows/publish.yml | grep 'ATTRS='
+git show "origin/ledger-$N:.github/workflows/publish.yml" | grep 'ATTRS='
+```
+
+If it fails this way, re-running the main run's failed jobs on its own does not help:
+it finds the same failed npm run. Instead:
+
+1. Confirm that both npm packages were published (step 5).
+2. Dispatch a new npm run that skips the missing package. Use the main run's ID as
+   `correlation` and its full commit SHA as `ref`:
+
+   ```bash
+   gh workflow run publish.yml -f ref=<main-run-sha> -f packages=ledger -f correlation=<main-run-id>
+   ```
+
+   `packages=ledger` is enough when both packages are already out. Otherwise first
+   dispatch `packages=onchain-runtime` without `correlation`, and let it succeed.
+3. Have a reviewer approve it, and wait for it to succeed.
+4. Re-run the main run's failed jobs. `publish-npm` picks up the newest npm run with
+   that ID, and the GitHub Release follows.
+
+   ```bash
+   gh run rerun <main-run-id> --failed
+   ```
+
+Once `prerelease.yml` passes `--ref` when dispatching `publish.yml`, remove this section.
+
+### Tags and failed runs
+
 The git tags are pushed in the first job, before the tests and npm. If a later job
 fails, the tag already exists, and a new run on a fixed commit will not move it.
 Re-running failed jobs is fine for a flaky failure. If the code has to change, cut
@@ -192,6 +231,9 @@ npm view "@midnightntwrk/ledger-v$N@$V" version dist-tags --registry=https://reg
 gh release view "ledger-$N.$V" --json isPrerelease,url,assets --jq '.isPrerelease, .url, .assets[].name'
 git ls-remote --tags origin "ledger-$N.$V"
 ```
+
+A new version can take a few minutes to appear on npmjs after a successful upload, so
+check again before treating a 404 as a failure.
 
 Check `onchain-runtime-vN` the same way if it was bumped. The `crates-io` job is
 skipped for pre-releases, which is expected.
@@ -220,6 +262,7 @@ and approval for each tag. It adds the `crate-` prefix for `ledger` and
 | Prepare fails with "a pull request … already exists" | Re-run onto an open PR | The commit landed; ignore the red run |
 | Versions are lower than the last release | The previous release PR was never merged back | Merge it, then prepare again |
 | Publish seems stuck at `publish-npm` | Waiting for the second approval | Approve the "Publish npm packages" run |
+| npm run fails with "does not provide attribute … zkir-wasm" | It ran the default branch's `publish.yml` | Dispatch `publish.yml` with `packages=ledger` and the main run's ID, then re-run the failed jobs (step 4) |
 | `already exists`, skipping build or tag | That version was released before | Bump the version |
 
 For a failed job, `gh run view <run-id> --log-failed` shows the error. The
