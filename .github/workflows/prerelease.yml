@@ -350,7 +350,9 @@ jobs:
           if [ -n "$RUN_ID" ]; then
             echo "Resuming publish.yml run ${RUN_ID} dispatched by an earlier attempt."
           else
-            gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" \
+            # Without --ref, GitHub runs the default branch's publish.yml, whose
+            # package list may not match the branch being released.
+            gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
               -f "ref=$BUILD_SHA" -f packages=all -f "correlation=$CORR"
             # The dispatch API returns no run id; poll for the run it created.
             for _ in $(seq 1 30); do
