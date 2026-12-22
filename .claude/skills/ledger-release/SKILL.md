@@ -37,23 +37,36 @@ npm and crates.io versions are immutable. If a check below fails, stop and say s
   tag, not semver, and cargo rejects it.
 - `ledger-wasm` names the release. Bumping only `ledger` leaves the old name in
   place, so the workflow opens a PR for the wrong version.
-- For a pre-release, the suffix goes on the `*-wasm` crates and `proof-server`.
-  Recent ledger-9 and ledger-10 pre-releases kept `ledger` at its plain version
-  (`1.0.0`). `RELEASING.md` says `ledger` and `zswap` carry the suffix, so look at
-  what the previous tag on the line did and follow that.
+- Which crates carry a pre-release suffix depends on the line. See "Pre-releases are
+  not pushed to crates.io" in `RELEASING.md`.
 
 ## 1. Preflight
 
-Set `N` to the ledger line. Fetch first, and use the remote branch: local ones go stale.
+Set `N` to the ledger line. Fetch first, and use the remote branch: local ones go
+stale. Later steps reuse these variables and functions, so run them in one shell.
 
 ```bash
 N=10
+B="origin/ledger-$N"
 git fetch origin --tags "ledger-$N"
+
+# Version of a crate on a ref. ledger-8 crates may inherit the workspace version.
+ver() {
+  v=$(git show "${2:-$B}:$1/Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
+  [ -n "$v" ] || v=$(git show "${2:-$B}:Cargo.toml" | sed -n 's/^package\.version = "\(.*\)"/\1/p')
+  echo "$v"
+}
+# Newest release tag for a prefix and major version. Skips prototypes and other one-offs.
+last_tag() {
+  git tag --list "$1-$2.*" --sort=-creatordate |
+    grep -E -- "-$2(\.[0-9]+)+(-(alpha|beta|rc)\.[0-9]+)?\$" | head -1
+}
+
 for c in ledger-wasm onchain-runtime-wasm proof-server ledger zswap onchain-runtime \
          coin-structure storage storage-core transient-crypto; do
-  printf '%-22s %s\n' "$c" "$(git show "origin/ledger-$N:$c/Cargo.toml" | grep -m1 '^version')"
+  printf '%-22s %s\n' "$c" "$(ver "$c")"
 done
-git tag --list "ledger-$N.*" --sort=-creatordate | head
+LAST=$(last_tag ledger "$N"); echo "last release: $LAST"
 gh pr list --base "ledger-$N" --state open --json number,title,headRefName \
   --jq '.[] | select(.headRefName | startswith("release/"))'
 npm view "@midnightntwrk/ledger-v$N" versions dist-tags --registry=https://registry.npmjs.org/
@@ -65,9 +78,8 @@ it makes published versions look missing.
 **Is the previous release merged back?** Compare the branch with the last tag:
 
 ```bash
-LAST=ledger-10.1.0.0-rc.0   # newest release tag from the list above
-git merge-base --is-ancestor "$LAST" "origin/ledger-$N" && echo merged || echo "NOT merged"
-git log --oneline "origin/ledger-$N..$LAST"
+git merge-base --is-ancestor "$LAST" "$B" && echo merged || echo "NOT merged"
+git log --oneline "$B..$LAST"
 ```
 
 If it is not merged, merge that release PR before preparing the next one.
@@ -86,17 +98,34 @@ When that merge conflicts:
 - Run `cargo check --locked` on the bumped crates.
 - Use a merge commit, not a squash, so released tags stay reachable.
 
-**What needs a bump?** See what changed since each package was last published:
+**What needs a bump?** Compare each package with its own last tag, since they are not
+always released together:
 
 ```bash
-git log --oneline --no-merges "$LAST..origin/ledger-$N" -- '*/src/*' '*/Cargo.toml' Cargo.lock
+changes() {  # tag, then the package's own directories
+  echo "== since $1"; t=$1; shift
+  git log --oneline --no-merges "$t..$B" -- "$@" \
+    ledger zswap onchain-runtime onchain-state onchain-vm coin-structure static \
+    storage storage-core storage-macros transient-crypto base-crypto \
+    base-crypto-derive serialize serialize-macros zkir zkir-v3 zkir-precompiles \
+    Cargo.toml Cargo.lock flake.nix flake.lock ':!*/tests/*' ':!*/benches/*'
+}
+major() { v=$(ver "$1"); echo "${v%%.*}"; }
+changes "$LAST" ledger-wasm
+changes "$(last_tag onchain-runtime "$(major onchain-runtime-wasm)")" onchain-runtime-wasm
+changes "$(last_tag proof-server "$(major proof-server)")" proof-server
 ```
+
+The lists err on the side of too much: a commit there may not affect the package.
+Read the ones that could.
 
 - `onchain-runtime-wasm`: bump it when its dependencies changed, not only its own
   source. A security fix in `transient-crypto` reaches users only in a rebuilt package.
+- `*.d.ts`, `package.json` and the readme ship in the npm packages, so a change to one
+  is a reason to bump.
 - `proof-server`: the image build is skipped if its version is already published.
   If the server's code or dependencies changed, it needs its own bump or the old
-  image stays current.
+  image stays current. ledger-10.1.0.0-rc.2 shipped without a new image this way.
 
 Propose the exact `versions` string and say why each crate is in or out.
 
@@ -226,14 +255,29 @@ the next pre-release number.
 ## 5. Verify
 
 ```bash
-V=1.0.0-rc.2
+git fetch origin "ledger-$N"
+V=$(ver ledger-wasm)
+case "$V" in "$N".*) TAG="ledger-$V" ;; *) TAG="ledger-$N.$V" ;; esac   # ledger-8 has the epoch in V
 npm view "@midnightntwrk/ledger-v$N@$V" version dist-tags --registry=https://registry.npmjs.org/
-gh release view "ledger-$N.$V" --json isPrerelease,url,assets --jq '.isPrerelease, .url, .assets[].name'
-git ls-remote --tags origin "ledger-$N.$V"
+gh release view "$TAG" --json isPrerelease,url,assets --jq '.isPrerelease, .url, .assets[].name'
+git ls-remote --tags origin "$TAG"
 ```
 
 A new version can take a few minutes to appear on npmjs after a successful upload, so
 check again before treating a 404 as a failure.
+
+**Check the proof server image separately.** The GitHub Release does not wait for
+`docker-push`, so it can appear when the image failed or was skipped:
+
+```bash
+P=$(ver proof-server); echo "$P"
+docker manifest inspect "ghcr.io/midnight-ntwrk/proof-server:$P" >/dev/null && echo "image exists"
+gh release view "proof-server-$P" --json publishedAt,assets --jq '.publishedAt, .assets[].name'
+```
+
+`$P` must be the version you meant to ship, and its release needs
+`build-manifest.json.asc`. An older `publishedAt` means the image was not rebuilt. To
+publish only the image, dispatch `docker-push.yml` on the branch after its bump is merged.
 
 Check `onchain-runtime-vN` the same way if it was bumped. The `crates-io` job is
 skipped for pre-releases, which is expected.
@@ -241,17 +285,37 @@ skipped for pre-releases, which is expected.
 ## 6. Isolated crate tags (pre-releases used from Rust)
 
 Pre-releases are not on crates.io. Rust consumers patch to per-crate tags, which no
-workflow creates. Ask whether this release needs them, and compare with the tags the
-previous one got:
+workflow creates. Ask whether this release needs them, and see what exists:
 
 ```bash
-git ls-remote --tags origin | grep -E 'crate-ledger|crate-onchain|zswap|onchain-(vm|state)|storage|coin-structure|transient-crypto'
+git ls-remote --tags origin | sed 's|.*refs/tags/||' | grep -v '\^{}' |
+  grep -E '^(crate-ledger|crate-onchain-runtime|zswap|onchain-(state|vm)|static|storage|storage-core|coin-structure|transient-crypto)-[0-9]'
 ```
 
-`scripts/isolate.py <crate>-<version>` makes one tag. It commits, tags, **pushes**,
-then runs `git reset --hard`, so it needs a clean tree checked out at the release tag
-and approval for each tag. It adds the `crate-` prefix for `ledger` and
-`onchain-runtime` itself.
+The names follow two patterns:
+
+| Crate | Tag | Version in its `Cargo.toml` |
+| --- | --- | --- |
+| `ledger` | `crate-ledger-10.1.0.0-rc.0`: the release's own version, with the epoch | `1.0.0` |
+| `onchain-runtime` | `crate-onchain-runtime-5.0.0-rc.0` | `5.0.0` |
+| every other crate | `storage-4.0.0-rc.0`, `static-11.0.0-rc.0` | `4.0.0`, `11.0.0` |
+
+The suffix is only in the tag, not in `Cargo.toml`. A crate needs a new tag only if its
+source or dependency requirements changed since its last one. The others keep their old
+tag, so suffixes differ between crates in one release.
+
+From a clean tree at the release tag, make each one with the script. For example, after
+`ledger-10.1.0.0-rc.2`, with `storage-core` last tagged `1.3.0-rc.0`:
+
+```bash
+git switch --detach "$TAG"
+scripts/isolate.py ledger-10.1.0.0-rc.2       # creates crate-ledger-10.1.0.0-rc.2
+scripts/isolate.py storage-core-1.3.0-rc.1    # creates storage-core-1.3.0-rc.1
+```
+
+The script commits, tags, **pushes**, then runs `git reset --hard`, so get approval for
+each tag. It adds the `crate-` prefix itself. Then post the full `[patch.crates-io]` block
+for consumers, listing the unchanged crates with their old tags too.
 
 ## Failure lookup
 
@@ -263,6 +327,7 @@ and approval for each tag. It adds the `crate-` prefix for `ledger` and
 | Versions are lower than the last release | The previous release PR was never merged back | Merge it, then prepare again |
 | Publish seems stuck at `publish-npm` | Waiting for the second approval | Approve the "Publish npm packages" run |
 | npm run fails with "does not provide attribute … zkir-wasm" | It ran the default branch's `publish.yml` | Dispatch `publish.yml` with `packages=ledger` and the main run's ID, then re-run the failed jobs (step 4) |
+| Release is out but the proof server image is missing or old | `docker-push` failed, or the version was not bumped | Re-run the failed job, or bump `proof-server` and dispatch `docker-push.yml` |
 | `already exists`, skipping build or tag | That version was released before | Bump the version |
 
 For a failed job, `gh run view <run-id> --log-failed` shows the error. The

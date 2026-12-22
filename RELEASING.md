@@ -90,6 +90,7 @@ is identical to a final release):
 
    Add the others if they ship too, e.g.
    `onchain-runtime-wasm=3.1.1, onchain-runtime=3.1.1, zkir=2.1.1, zkir-wasm=2.1.1`.
+   (`zkir` is only in this repository on `ledger-8` and `ledger-9`.)
 4. Run it. The workflow then:
    - bumps each crate's version (`Cargo.toml`, or the root `[workspace]
      package.version` for `ledger`/`zswap`/`proof-server`) and refreshes `Cargo.lock`,
@@ -125,15 +126,17 @@ Always rehearse with a dry run first.
 
 ### What a real publish does
 
-- Publishes the `ledger`, `onchain-runtime`, and `zkir` wasm packages to
+- Publishes the `ledger` and `onchain-runtime` wasm packages to
   `@midnightntwrk` on both GitHub Packages and npmjs (idempotent: an
-  already-published version is skipped).
-- Pushes the git tags `ledger-<version>`, `onchain-runtime-<version>`,
-  `zkir-<version>`.
+  already-published version is skipped). `ledger-8` and `ledger-9` also publish
+  `zkir`; from `ledger-10` on it is released from
+  [midnight-zkir](https://github.com/midnightntwrk/midnight-zkir).
+- Pushes the git tags `ledger-<version>` and `onchain-runtime-<version>`, plus
+  `zkir-<version>` on `ledger-8` and `ledger-9`.
 - Runs coverage, integration, and unit tests fresh on the release commit. These
   **must pass** or the GitHub Release is not created.
 - Creates the **GitHub Release** `ledger-<version>` with your notes (pre-release
-  auto-flagged), attaching the three `.tgz` packages, unit + integration test
+  auto-flagged), attaching the `.tgz` packages, unit + integration test
   results, coverage reports, and `SHA256SUMS`.
 - For a **final** release, publishes the workspace crates to **crates.io** once
   the test suite passes (skipped for pre-releases - see [Step 3](#step-3-cratesio-final-releases-only)).
@@ -192,18 +195,20 @@ midnight-foo = { git = "https://github.com/midnightntwrk/midnight-ledger", tag =
 
 Special cases (may be revisited):
 
-- `zswap` and `ledger` *do* carry the pre-release suffix in their version, so
-  consumers must specify their version *exactly*.
+- On `ledger-8`, `zswap` and `ledger` *do* carry the pre-release suffix in their
+  version, so consumers must specify their version *exactly*. From `ledger-9` on
+  they keep the plain version (e.g. `1.0.0`), like every other crate.
 - `proof-server` and the `*-wasm` crates also carry the suffix but are assumed
   not to be imported directly (they are not released on crates.io).
-- `ledger` has a crate-override tag `crate-ledger-1.2.3-rc.1`, because
-  `ledger-1.2.3-rc.1` is already reserved for the full (non-isolated) repo state.
+- `ledger` and `onchain-runtime` have crate-override tags with a `crate-` prefix,
+  e.g. `crate-ledger-10.1.0.0-rc.0`, because the plain names are already reserved
+  for the full (non-isolated) repo state. The `ledger` one uses the display version.
 
 ### Isolated crate tags
 
 > **Required manual step for pre-releases - not automated.** The Publish workflow
-> only pushes `ledger-<version>`, `onchain-runtime-<version>`, and
-> `zkir-<version>` on the full (non-isolated) release commit. It does **not**
+> only pushes the tags listed under [What a real publish does](#what-a-real-publish-does),
+> on the full (non-isolated) release commit. It does **not**
 > create the isolated per-crate tags (`crate-ledger-<version>`,
 > `base-crypto-<version>`, `storage-<version>`, ...). So if a **pre-release** is
 > meant to be consumed from Rust via a `[patch]` (see above), you must craft and
