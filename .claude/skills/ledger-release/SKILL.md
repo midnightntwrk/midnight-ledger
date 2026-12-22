@@ -208,43 +208,6 @@ The real run waits for a human **twice**:
 gh run list --workflow publish.yml --limit 3
 ```
 
-### The npm run uses the default branch's workflow
-
-`prerelease.yml` dispatches `publish.yml` without `--ref`, so GitHub runs the copy on
-the default branch, not the one on `ledger-N`. If that copy's `all` lists a package
-this line does not have, the run publishes the others and then fails, which blocks
-the GitHub Release. This happened on ledger-10, which dropped `zkir-wasm` while the
-default branch (`ledger-9`) still builds it. Compare the two before publishing:
-
-```bash
-git fetch origin "$(gh repo view --json defaultBranchRef --jq .defaultBranchRef.name)"
-git show FETCH_HEAD:.github/workflows/publish.yml | grep 'ATTRS='
-git show "origin/ledger-$N:.github/workflows/publish.yml" | grep 'ATTRS='
-```
-
-If it fails this way, re-running the main run's failed jobs on its own does not help:
-it finds the same failed npm run. Instead:
-
-1. Confirm that both npm packages were published (step 5).
-2. Dispatch a new npm run that skips the missing package. Use the main run's ID as
-   `correlation` and its full commit SHA as `ref`:
-
-   ```bash
-   gh workflow run publish.yml -f ref=<main-run-sha> -f packages=ledger -f correlation=<main-run-id>
-   ```
-
-   `packages=ledger` is enough when both packages are already out. Otherwise first
-   dispatch `packages=onchain-runtime` without `correlation`, and let it succeed.
-3. Have a reviewer approve it, and wait for it to succeed.
-4. Re-run the main run's failed jobs. `publish-npm` picks up the newest npm run with
-   that ID, and the GitHub Release follows.
-
-   ```bash
-   gh run rerun <main-run-id> --failed
-   ```
-
-Once `prerelease.yml` passes `--ref` when dispatching `publish.yml`, remove this section.
-
 ### Tags and failed runs
 
 The git tags are pushed in the first job, before the tests and npm. If a later job
@@ -326,7 +289,6 @@ for consumers, listing the unchanged crates with their old tags too.
 | Prepare fails with "a pull request … already exists" | Re-run onto an open PR | The commit landed; ignore the red run |
 | Versions are lower than the last release | The previous release PR was never merged back | Merge it, then prepare again |
 | Publish seems stuck at `publish-npm` | Waiting for the second approval | Approve the "Publish npm packages" run |
-| npm run fails with "does not provide attribute … zkir-wasm" | It ran the default branch's `publish.yml` | Dispatch `publish.yml` with `packages=ledger` and the main run's ID, then re-run the failed jobs (step 4) |
 | Release is out but the proof server image is missing or old | `docker-push` failed, or the version was not bumped | Re-run the failed job, or bump `proof-server` and dispatch `docker-push.yml` |
 | `already exists`, skipping build or tag | That version was released before | Bump the version |
 
