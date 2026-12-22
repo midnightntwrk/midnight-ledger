@@ -1,5 +1,10 @@
 # `coin-structure` Changelog
 
+## Version `4.0.0`
+
+- breaking: depend on `transient-crypto` 4.0.0, whose `FieldRepr` and
+  `FromFieldRepr` traits the coin types implement.
+
 ## Version `3.0.1`
 
 - feat: `Nullifier`, `Commitment`, `TokenType`, `UserAddress` and

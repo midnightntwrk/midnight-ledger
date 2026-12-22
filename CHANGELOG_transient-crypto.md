@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## Version `4.0.0`
+
 - breaking: upgrade to `midnight-zk-stdlib` 3.0.0-rc.2 / `midnight-circuits`
   8.0.0-rc.2, resolved from the `midnight-zk-stdlib-v3.0.0-rc.2` git tag. Keys
   and proofs of the earlier proof system do not carry over; the prover key tag

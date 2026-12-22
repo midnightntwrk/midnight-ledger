@@ -19,7 +19,7 @@ mock-verify = ["transient-crypto/mock-verify", "transient-crypto-3/mock-verify",
 fixed-point-custom-serde = ["base-crypto/fixed-point-custom-serde"]
 
 [dependencies]
-coin-structure = { version = "3.0.1", path = "../coin-structure", package = "midnight-coin-structure" }
+coin-structure = { version = "4.0.0", path = "../coin-structure", package = "midnight-coin-structure" }
 onchain-runtime = { version = "5.0.0", path = "../onchain-runtime", package = "midnight-onchain-runtime" }
 zswap = { version = "10.0.0", path = "../zswap", package = "midnight-zswap" }
 base-crypto = { version = "1.1.1", path = "../base-crypto", package = "midnight-base-crypto" }
@@ -32,7 +32,7 @@ midnight-ledger-static = { version = "11.0.0", path = "../static", package = "mi
 
 zkir_v2 = { version = "2.2.0", package = "midnight-zkir", optional = true }
 zkir_v3 = { version = "3.2.1", package = "midnight-zkir", optional = true }
-zkir_v4 = { version = "4.0.0-rc.1", git = "https://github.com/midnightntwrk/midnight-zkir", tag = "zkir-4.0.0-rc.1", package = "midnight-zkir", optional = true }
+zkir_v4 = { version = "4.0.0-rc.2", git = "https://github.com/midnightntwrk/midnight-zkir", tag = "zkir-4.0.0-rc.2", package = "midnight-zkir", optional = true }
 
 tokio = { version = "^1.46.1", features = ["rt", "macros"] }
 lazy_static = "^1.5.0"

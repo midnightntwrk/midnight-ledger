@@ -1310,16 +1310,16 @@
         "utils": "utils_10"
       },
       "locked": {
-        "lastModified": 1795717626,
-        "narHash": "sha256-EZv1yKcdtlMuPwjKHUsXfJbmOOjrSAXji7JU5pFnTEo=",
+        "lastModified": 1796218499,
+        "narHash": "sha256-sUYG4ZZXjgvYuPoILSD2ArMqmWpb5kN+id1yap8eg7o=",
         "owner": "midnightntwrk",
         "repo": "midnight-zkir",
-        "rev": "3ec876c0a311e4979536ae432d2c810e324ace64",
+        "rev": "57039d9cb4648424f563197b07be89dd198df704",
         "type": "github"
       },
       "original": {
         "owner": "midnightntwrk",
-        "ref": "zkir-4.0.0-rc.1",
+        "ref": "zkir-4.0.0-rc.2",
         "repo": "midnight-zkir",
         "type": "github"
       }
