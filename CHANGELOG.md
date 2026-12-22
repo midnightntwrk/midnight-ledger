@@ -6,6 +6,10 @@ with `zswap` being tracked in [Changelog Zswap](./CHANGELOG_zswap.md).
 
 ## Unreleased (Ledger 10)
 
+## Proof server 10.0.0-rc.2
+
+- security: `/prove` answers a request carrying a malformed verifier key with an error instead of panicking. `transient-crypto` 4.0.0 now has this fix, and the 2.x and 3.x lines the server also proves with move to `2.2.1` and `3.1.1`.
+
 ## Ledger 10.1.0.0-rc.2
 
 ## Proof server 10.0.0-rc.1
