@@ -14,6 +14,27 @@ practice. Where the two disagree, read the workflow files, which win:
 - `.github/workflows/publish.yml`: "Publish npm packages", dispatched by the one above
 - `.github/workflows/docker-push.yml`: the proof server image
 
+## Each ledger line has its own copy
+
+This skill, `RELEASING.md`, the workflows and `scripts/isolate.py` live on every
+`ledger-N` branch and can differ between them. The copy you are reading comes from the
+branch that is checked out. Before releasing line `N`, read that line's versions:
+
+```bash
+N=9
+git fetch origin "ledger-$N"
+git show "origin/ledger-$N:.claude/skills/ledger-release/SKILL.md"
+git show "origin/ledger-$N:RELEASING.md"
+```
+
+If the branch has no copy of the skill, use this one, and check each step against that
+branch's workflow files.
+
+To release several lines, such as an rc of 9 and 10, read each line's copy and finish
+one release before publishing the next. All npm runs share one queue, so a run waiting
+for approval holds up the other line's. Keep the versions, tags and approvals for each
+line separate.
+
 ## Approval
 
 Reading is free. Get the user's explicit go-ahead, naming the action and target,
