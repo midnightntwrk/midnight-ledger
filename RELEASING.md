@@ -12,8 +12,10 @@ happens when someone manually runs the Publish workflow.
 ## TL;DR
 
 1. **Prepare** -> Actions -> *Prepare Ledger Release* -> enter the new versions -> it opens a PR.
-2. **Review** that PR: write the release notes, check the changelog, merge it.
-3. **Rehearse** -> Actions -> *Publish Ledger Release* with `dry_run` checked.
+2. **Review** that PR: write the release notes, check the changelog, merge it, and
+   keep its `release/ledger-<version>` branch.
+3. **Rehearse** -> Actions -> *Publish Ledger Release* on that release branch, with
+   `dry_run` checked.
 4. **Publish** -> run it again with `dry_run` off; a maintainer approves and it
    ships npm + tags + the GitHub Release, and (for a *final* release) pushes the
    crates to crates.io.
@@ -90,6 +92,7 @@ is identical to a final release):
 
    Add the others if they ship too, e.g.
    `onchain-runtime-wasm=3.1.1, onchain-runtime=3.1.1, zkir=2.1.1, zkir-wasm=2.1.1`.
+   (`zkir` is only in this repository on `ledger-8` and `ledger-9`.)
 4. Run it. The workflow then:
    - bumps each crate's version (`Cargo.toml`, or the root `[workspace]
      package.version` for `ledger`/`zswap`/`proof-server`) and refreshes `Cargo.lock`,
@@ -104,16 +107,25 @@ is identical to a final release):
 5. **Review the PR.** The changelog and doc changes are auto-generated *drafts*:
    edit `.github/release-notes/ledger-<version>.md` (real summary / breaking
    changes), tidy the top-level and per-crate changelogs, skim the `docs/api/**`
-   diff, confirm the versions, then merge it into the release branch.
+   diff, confirm the versions, then merge it into the `ledger-N` branch with a merge
+   commit, not a squash, so the release tag stays in that branch's history.
+6. **Keep the `release/ledger-<version>` branch.** GitHub deletes merged branches
+   automatically here, so press *Restore branch* on the merged PR if it is gone.
+   Step 2 publishes from it.
 
 > The release notes file is what becomes the GitHub Release body. See
 > `.github/release-notes/README.md` for the convention.
 
 ## Step 2: Publish the release
 
+Publish from the `release/ledger-<version>` branch, not from `ledger-N`. The workflow
+builds the head of the branch it runs on, and other PRs may have been merged into
+`ledger-N` since the release was reviewed.
+
 Always rehearse with a dry run first.
 
-1. Actions -> **Publish Ledger Release** -> *Run workflow* -> select the branch.
+1. Actions -> **Publish Ledger Release** -> *Run workflow* -> select the
+   `release/ledger-<version>` branch.
 2. **Dry run:** check **`dry_run`** (leave `force` off). Run it. Every
    irreversible action becomes a logged no-op, but the build, tests, and artifact
    assembly all run (a dry run always builds, even if the version is already
@@ -125,15 +137,17 @@ Always rehearse with a dry run first.
 
 ### What a real publish does
 
-- Publishes the `ledger`, `onchain-runtime`, and `zkir` wasm packages to
+- Publishes the `ledger` and `onchain-runtime` wasm packages to
   `@midnightntwrk` on both GitHub Packages and npmjs (idempotent: an
-  already-published version is skipped).
-- Pushes the git tags `ledger-<version>`, `onchain-runtime-<version>`,
-  `zkir-<version>`.
+  already-published version is skipped). `ledger-8` and `ledger-9` also publish
+  `zkir`; from `ledger-10` on it is released from
+  [midnight-zkir](https://github.com/midnightntwrk/midnight-zkir).
+- Pushes the git tags `ledger-<version>` and `onchain-runtime-<version>`, plus
+  `zkir-<version>` on `ledger-8` and `ledger-9`.
 - Runs coverage, integration, and unit tests fresh on the release commit. These
   **must pass** or the GitHub Release is not created.
 - Creates the **GitHub Release** `ledger-<version>` with your notes (pre-release
-  auto-flagged), attaching the three `.tgz` packages, unit + integration test
+  auto-flagged), attaching the `.tgz` packages, unit + integration test
   results, coverage reports, and `SHA256SUMS`.
 - For a **final** release, publishes the workspace crates to **crates.io** once
   the test suite passes (skipped for pre-releases - see [Step 3](#step-3-cratesio-final-releases-only)).
@@ -192,23 +206,26 @@ midnight-foo = { git = "https://github.com/midnightntwrk/midnight-ledger", tag =
 
 Special cases (may be revisited):
 
-- `zswap` and `ledger` *do* carry the pre-release suffix in their version, so
-  consumers must specify their version *exactly*.
+- On `ledger-8`, `zswap` and `ledger` *do* carry the pre-release suffix in their
+  version, so consumers must specify their version *exactly*. From `ledger-9` on
+  they keep the plain version (e.g. `1.0.0`), like every other crate.
 - `proof-server` and the `*-wasm` crates also carry the suffix but are assumed
   not to be imported directly (they are not released on crates.io).
-- `ledger` has a crate-override tag `crate-ledger-1.2.3-rc.1`, because
-  `ledger-1.2.3-rc.1` is already reserved for the full (non-isolated) repo state.
+- `ledger` and `onchain-runtime` have crate-override tags with a `crate-` prefix,
+  e.g. `crate-ledger-10.1.0.0-rc.0`, because the plain names are already reserved
+  for the full (non-isolated) repo state. The `ledger` one uses the display version.
 
 ### Isolated crate tags
 
 > **Required manual step for pre-releases - not automated.** The Publish workflow
-> only pushes `ledger-<version>`, `onchain-runtime-<version>`, and
-> `zkir-<version>` on the full (non-isolated) release commit. It does **not**
+> only pushes the tags listed under [What a real publish does](#what-a-real-publish-does),
+> on the full (non-isolated) release commit. It does **not**
 > create the isolated per-crate tags (`crate-ledger-<version>`,
 > `base-crypto-<version>`, `storage-<version>`, ...). So if a **pre-release** is
 > meant to be consumed from Rust via a `[patch]` (see above), you must craft and
 > push those isolated tags **by hand** after publishing, following the steps
-> below. Pre-releases consumed only as npm/wasm packages do not need this; final
+> below. Create them from the `ledger-<version>` tag, not from `ledger-N`, which may
+> have newer commits. Pre-releases consumed only as npm/wasm packages do not need this; final
 > releases go to crates.io instead and do not need it either.
 
 These crate tags must be specially crafted: cargo's `git` resolution prefers the
