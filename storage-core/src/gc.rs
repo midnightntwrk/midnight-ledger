@@ -255,6 +255,7 @@ impl<D: DB> GcState<D> {
         // Whew. We're now done with the mark phase, and we want to do sweeping. We use the resume
         // handle if we have one, and stop when we run out of budget or the scan completes.
         let mut cull_set = vec![];
+        let mut swept = false;
         while let Some(batch_size) = self.running_bench.scan_batch_size(remaining_budget()) {
             let batch_start = Instant::now();
             let (keys, handle) = db.scan_keys(self.sweep_resume.take(), batch_size);
@@ -272,12 +273,13 @@ impl<D: DB> GcState<D> {
 
             // We have finished!
             if self.sweep_resume.is_none() {
+                swept = true;
                 break;
             }
         }
         //eprintln!("SWEEP PHASE END: {} (resume: {:?})", cull_set.len(), self.sweep_resume);
         // We ran against our bound, return.
-        if self.sweep_resume.is_some() {
+        if !swept {
             return cull_set;
         }
 
@@ -750,6 +752,15 @@ mod tests {
         };
         let mut backend = backend(db);
         assert_eq!(backend.gc(Duration::from_secs(3600)), 2);
+        assert_eq!(survivors(&backend), HashSet::from([1, 2, 3, 4, 5]));
+    }
+
+    #[test]
+    fn a_mark_completed_as_the_budget_runs_out_is_kept_for_the_sweep() {
+        // Each pass has room for one batch, so the pass that completes the mark has none left to
+        // start the sweep. A discarded mark would restart every pass and never sweep.
+        let mut backend = backend(InMemoryDB::<DefaultHasher>::default());
+        assert_eq!(gc_in_passes(&mut backend, 1, |_| {}), 2);
         assert_eq!(survivors(&backend), HashSet::from([1, 2, 3, 4, 5]));
     }
 }
