@@ -183,38 +183,41 @@ before deciding whether anything is wrong.
 - Final releases only: `.github/release-notes/ledger-<version>.md` is written.
   Pre-releases get GitHub's generated notes even if that file exists.
 
-Merge it **before** publishing. Publish reads the versions from the branch it runs
-on, so running it after merging some other PR releases whatever versions are there.
+Merge it into `ledger-N` **before** publishing, so the bumps are not lost. Use a merge
+commit, not a squash: the release tag will sit on the release branch, and a squash
+leaves it outside the history of `ledger-N`.
 
-**Keep the release branch after the merge.** The repository deletes merged branches
-automatically, so check that it survived:
+**Keep the release branch after the merge.** The next step publishes from it, and the
+repository deletes merged branches automatically. If it is gone, ask the user to press
+"Restore branch" on the merged PR. It must stay until Publish finishes. Only delete the
+branch of a prepare PR that was closed unmerged.
 
-```bash
-git ls-remote --heads origin "release/ledger-<version>"
-```
-
-If it is gone, ask the user to press "Restore branch" on the merged PR. Publishing
-from `ledger-N` works without it, but a release published from its own branch (see
-backports below) needs it until Publish finishes. Only delete the branch of a
-prepare PR that was closed unmerged.
-
-Backports are the exception: `RELEASING.md` bases those on an older tag and
-publishes from the release branch. Merge that branch back straight afterwards.
+Backports are the exception: `RELEASING.md` bases those on an older tag, and they are
+published before the merge. Merge that branch back straight afterwards.
 
 ## 4. Publish
 
-Check that the branch head is the merge you expect. Publish builds the head,
-including anything merged since.
+Publish from the release branch, not `ledger-N`. Publish builds the head of the branch
+it runs on, and other PRs can land on `ledger-N` at any time.
 
 ```bash
-git fetch origin "ledger-$N" && git log -3 --oneline "origin/ledger-$N"
+R="release/ledger-10.1.0.0-rc.2"
+git ls-remote --exit-code --heads origin "$R" || echo "branch is gone: restore it"
+git fetch origin "ledger-$N" "$R"
+git log -3 --oneline "origin/$R"             # the reviewed commits, nothing newer
+git merge-base --is-ancestor "origin/$R" "origin/ledger-$N" && echo merged || echo "NOT merged"
+git log --oneline --no-merges "origin/$R..origin/ledger-$N"   # not in this release
 ```
 
-Dry run first, then the real run, each with its own approval:
+Show the user the last list. If something there belongs in the release, merge `ledger-N`
+into the release branch through a reviewed PR first, then merge the release branch back.
+
+Dry run first, then the real run, each with its own approval. Push nothing to the branch
+in between:
 
 ```bash
-gh workflow run prerelease.yml --ref "ledger-$N" -f dry_run=true
-gh workflow run prerelease.yml --ref "ledger-$N"
+gh workflow run prerelease.yml --ref "$R" -f dry_run=true
+gh workflow run prerelease.yml --ref "$R"
 ```
 
 The real run waits for a human **twice**:
@@ -238,9 +241,11 @@ the next pre-release number.
 
 ## 5. Verify
 
+Read the versions from the release branch, since `ledger-N` may have moved on:
+
 ```bash
-git fetch origin "ledger-$N"
-V=$(ver ledger-wasm)
+git fetch origin --tags "$R"
+V=$(ver ledger-wasm "origin/$R")
 case "$V" in "$N".*) TAG="ledger-$V" ;; *) TAG="ledger-$N.$V" ;; esac   # ledger-8 has the epoch in V
 npm view "@midnightntwrk/ledger-v$N@$V" version dist-tags --registry=https://registry.npmjs.org/
 gh release view "$TAG" --json isPrerelease,url,assets --jq '.isPrerelease, .url, .assets[].name'
@@ -254,14 +259,16 @@ check again before treating a 404 as a failure.
 `docker-push`, so it can appear when the image failed or was skipped:
 
 ```bash
-P=$(ver proof-server); echo "$P"
+P=$(ver proof-server "origin/$R"); echo "$P"
 docker manifest inspect "ghcr.io/midnight-ntwrk/proof-server:$P" >/dev/null && echo "image exists"
 gh release view "proof-server-$P" --json publishedAt,assets --jq '.publishedAt, .assets[].name'
 ```
 
 `$P` must be the version you meant to ship, and its release needs
 `build-manifest.json.asc`. An older `publishedAt` means the image was not rebuilt. To
-publish only the image, dispatch `docker-push.yml` on the branch after its bump is merged.
+publish only the image, bump `proof-server` in a PR to `ledger-N`, then dispatch
+`docker-push.yml` there once it is merged. Check what else has landed first: the image
+includes it.
 
 Check `onchain-runtime-vN` the same way if it was bumped. The `crates-io` job is
 skipped for pre-releases, which is expected.
@@ -309,8 +316,15 @@ Then build a small project that uses the announcement block below, with the
 `midnight-ledger` URLs changed to `file://$D/remote.git`. `Cargo.lock` should have one
 copy of each patched version, and every tag from the block.
 
-**Create the real tags** in the main checkout, with approval for each. Run the same
-`isolate.py` commands from a clean tree at `$TAG`, and do not pull or switch branches in
+**Create the real tags** in the main checkout, with approval for each. Never run this
+from `ledger-N`, which may have newer commits. `$TAG` is the commit that was published
+from the release branch, and it cannot move. From a clean tree:
+
+```bash
+git switch --detach "$TAG"
+```
+
+Then run the same `isolate.py` commands, without pulling or switching branches in
 between. Each run should print `[new tag]` and end on the release commit. Published tags
 must not move, so if one is wrong, use the next number.
 

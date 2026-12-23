@@ -253,5 +253,5 @@ jobs:
                 "" \
                 "${ITEMS[@]}" \
                 "" \
-                "After merge, run **Publish Ledger Release** on \`${GITHUB_REF_NAME}\`."
+                "After merge, restore this branch if GitHub deleted it, then run **Publish Ledger Release** on \`${BRANCH}\`, not on \`${GITHUB_REF_NAME}\`."
             )"

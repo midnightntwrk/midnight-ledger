@@ -12,8 +12,10 @@ happens when someone manually runs the Publish workflow.
 ## TL;DR
 
 1. **Prepare** -> Actions -> *Prepare Ledger Release* -> enter the new versions -> it opens a PR.
-2. **Review** that PR: write the release notes, check the changelog, merge it.
-3. **Rehearse** -> Actions -> *Publish Ledger Release* with `dry_run` checked.
+2. **Review** that PR: write the release notes, check the changelog, merge it, and
+   keep its `release/ledger-<version>` branch.
+3. **Rehearse** -> Actions -> *Publish Ledger Release* on that release branch, with
+   `dry_run` checked.
 4. **Publish** -> run it again with `dry_run` off; a maintainer approves and it
    ships npm + tags + the GitHub Release, and (for a *final* release) pushes the
    crates to crates.io.
@@ -105,16 +107,25 @@ is identical to a final release):
 5. **Review the PR.** The changelog and doc changes are auto-generated *drafts*:
    edit `.github/release-notes/ledger-<version>.md` (real summary / breaking
    changes), tidy the top-level and per-crate changelogs, skim the `docs/api/**`
-   diff, confirm the versions, then merge it into the release branch.
+   diff, confirm the versions, then merge it into the `ledger-N` branch with a merge
+   commit, not a squash, so the release tag stays in that branch's history.
+6. **Keep the `release/ledger-<version>` branch.** GitHub deletes merged branches
+   automatically here, so press *Restore branch* on the merged PR if it is gone.
+   Step 2 publishes from it.
 
 > The release notes file is what becomes the GitHub Release body. See
 > `.github/release-notes/README.md` for the convention.
 
 ## Step 2: Publish the release
 
+Publish from the `release/ledger-<version>` branch, not from `ledger-N`. The workflow
+builds the head of the branch it runs on, and other PRs may have been merged into
+`ledger-N` since the release was reviewed.
+
 Always rehearse with a dry run first.
 
-1. Actions -> **Publish Ledger Release** -> *Run workflow* -> select the branch.
+1. Actions -> **Publish Ledger Release** -> *Run workflow* -> select the
+   `release/ledger-<version>` branch.
 2. **Dry run:** check **`dry_run`** (leave `force` off). Run it. Every
    irreversible action becomes a logged no-op, but the build, tests, and artifact
    assembly all run (a dry run always builds, even if the version is already
@@ -213,7 +224,8 @@ Special cases (may be revisited):
 > `base-crypto-<version>`, `storage-<version>`, ...). So if a **pre-release** is
 > meant to be consumed from Rust via a `[patch]` (see above), you must craft and
 > push those isolated tags **by hand** after publishing, following the steps
-> below. Pre-releases consumed only as npm/wasm packages do not need this; final
+> below. Create them from the `ledger-<version>` tag, not from `ledger-N`, which may
+> have newer commits. Pre-releases consumed only as npm/wasm packages do not need this; final
 > releases go to crates.io instead and do not need it either.
 
 These crate tags must be specially crafted: cargo's `git` resolution prefers the
