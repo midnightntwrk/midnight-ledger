@@ -265,20 +265,49 @@ The names follow two patterns:
 
 The suffix is only in the tag, not in `Cargo.toml`. A crate needs a new tag only if its
 source or dependency requirements changed since its last one. The others keep their old
-tag, so suffixes differ between crates in one release.
-
-From a clean tree at the release tag, make each one with the script. For example, after
-`ledger-10.1.0.0-rc.2`, with `storage-core` last tagged `1.3.0-rc.0`:
+tag, so suffixes differ between crates in one release. To check one:
 
 ```bash
-git switch --detach "$TAG"
+C=storage-core; OLD=storage-core-1.3.0-rc.0
+git diff --stat "$OLD" "$TAG" -- "$C/src"
+git diff "$OLD" "$TAG" -- "$C/Cargo.toml"   # ignore `path` and dev-dependencies: the script strips them
+```
+
+**Rehearse first.** `scripts/isolate.py` commits, tags, **pushes** straight away, then
+runs `git reset --hard`. In a clone of a local copy, the push stays on this machine:
+
+```bash
+D=$(mktemp -d)
+git clone -q --bare . "$D/remote.git" && git clone -q "$D/remote.git" "$D/work"
+cd "$D/work" && git switch --detach "$TAG"
 scripts/isolate.py ledger-10.1.0.0-rc.2       # creates crate-ledger-10.1.0.0-rc.2
 scripts/isolate.py storage-core-1.3.0-rc.1    # creates storage-core-1.3.0-rc.1
 ```
 
-The script commits, tags, **pushes**, then runs `git reset --hard`, so get approval for
-each tag. It adds the `crate-` prefix itself. Then post the full `[patch.crates-io]` block
-for consumers, listing the unchanged crates with their old tags too.
+Then build a small project that uses the announcement block below, with the
+`midnight-ledger` URLs changed to `file://$D/remote.git`. `Cargo.lock` should have one
+copy of each patched version, and every tag from the block.
+
+**Create the real tags** in the main checkout, with approval for each. Run the same
+`isolate.py` commands from a clean tree at `$TAG`, and do not pull or switch branches in
+between. Each run should print `[new tag]` and end on the release commit. Published tags
+must not move, so if one is wrong, use the next number.
+
+**Announce it.** The Slack message from Publish does not mention these tags. Rebuild the
+test project from GitHub, then give the user a message to post with:
+
+- the `[dependencies]` for each ledger line, with `features = ["proving"]`
+- the full `[patch.crates-io]` block: every isolated crate, including unchanged ones
+  with their old tags, plus the `midnight-zk` crates at the tag in the root `Cargo.toml`
+- which crates changed since the last announcement
+
+Start from the last announcement; the user can paste it from Slack. Two entries use a
+name that is not the crate's own, so they need a `package` key:
+
+```toml
+midnight-storage-v4 = { git = "https://github.com/midnightntwrk/midnight-ledger", tag = "storage-4.0.0-rc.0", package = "midnight-storage" }
+midnight-transient-crypto-v4 = { git = "https://github.com/midnightntwrk/midnight-ledger", tag = "transient-crypto-4.0.0-rc.2", package = "midnight-transient-crypto" }
+```
 
 ## Failure lookup
 
