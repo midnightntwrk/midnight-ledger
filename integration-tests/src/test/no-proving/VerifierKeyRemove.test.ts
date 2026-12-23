@@ -21,9 +21,9 @@ describe('Ledger API - VerifierKeyRemove', () => {
    * @when Creating a VerifierKeyRemove
    * @then Should store operation and version correctly
    */
-  test('should construct with operation and version', () => {
+  test.each(['v3', 'v4', 'v5'] as const)('should construct with operation and version %s', (v) => {
     const operation = 'test_operation';
-    const version = new ContractOperationVersion('v3');
+    const version = new ContractOperationVersion(v);
 
     const verifierKeyRemove = new VerifierKeyRemove(operation, version);
 

@@ -21,6 +21,7 @@ import {
   ContractMaintenanceAuthority,
   type ContractOperation,
   ContractState,
+  MaintenanceUpdate,
   type PreBinding,
   PrePartitionContractCall,
   type PreProof,
@@ -29,7 +30,12 @@ import {
   QueryContext,
   type SignatureEnabled,
   type Signaturish,
+  signatureVerifyingKey,
+  signData,
+  type SigningKey,
+  type SingleUpdate,
   Transaction,
+  type TransactionResult,
   WellFormedStrictness
 } from '@midnightntwrk/ledger';
 import { LOCAL_TEST_NETWORK_ID } from '@/test-objects';
@@ -44,10 +50,16 @@ export const unbalancedStrictness = (): WellFormedStrictness => {
   return strictness;
 };
 
-export const deployOperation = (state: TestState, entryPoint: string, op: ContractOperation): ContractAddress => {
+export const deployOperation = (
+  state: TestState,
+  entryPoint: string,
+  op: ContractOperation,
+  maintainer?: SigningKey
+): ContractAddress => {
   const contract = new ContractState();
   contract.setOperation(entryPoint, op);
-  contract.maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 0n);
+  const committee = maintainer === undefined ? [] : [signatureVerifyingKey(maintainer)];
+  contract.maintenanceAuthority = new ContractMaintenanceAuthority(committee, 1, 0n);
   const deploy = new ContractDeploy(contract);
   const tx = Transaction.fromParts(
     LOCAL_TEST_NETWORK_ID,
@@ -57,6 +69,24 @@ export const deployOperation = (state: TestState, entryPoint: string, op: Contra
   );
   state.assertApply(tx.eraseProofs(), unbalancedStrictness());
   return deploy.address;
+};
+
+export const applyMaintenanceUpdate = (
+  state: TestState,
+  address: ContractAddress,
+  updates: SingleUpdate[],
+  maintainer: SigningKey
+): TransactionResult => {
+  const { counter } = state.ledger.index(address)!.maintenanceAuthority;
+  const unsigned = new MaintenanceUpdate(address, updates, counter);
+  const update = unsigned.addSignature(0n, signData(maintainer, unsigned.dataToSign));
+  const tx = Transaction.fromParts(
+    LOCAL_TEST_NETWORK_ID,
+    undefined,
+    undefined,
+    testIntents([], [update], [], state.time)
+  );
+  return state.apply(tx.eraseProofs(), unbalancedStrictness());
 };
 
 export const noopCallTx = (

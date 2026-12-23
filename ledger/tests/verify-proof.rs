@@ -33,7 +33,7 @@ use base_crypto::time::Timestamp;
 use midnight_ledger::construct::{ContractCallPrototype, PreTranscript, partition_transcripts};
 use midnight_ledger::dust::{DUST_EXPECTED_FILES, DustResolver};
 use midnight_ledger::structure::{
-    ContractDeploy, INITIAL_PARAMETERS, ProofVersioned, Signature, Transaction,
+    ContractDeploy, INITIAL_PARAMETERS, ProofPreimageMarker, ProofVersioned, Signature, Transaction,
 };
 use midnight_ledger::test_utilities::{
     PUBLIC_PARAMS, Resolver, TestState, Tx, circuits_of_every_ir_version, test_intents, tx_prove,
@@ -51,6 +51,7 @@ use std::borrow::Cow;
 use std::collections::HashMap as StdHashMap;
 use storage::db::InMemoryDB;
 use storage::storage::HashMap;
+use transient_crypto::commitment::PedersenRandomness;
 use transient_crypto::curve::Fr;
 use transient_crypto::proofs::{
     InnerProofWitness, KeyLocation, ProvingKeyMaterial, VerifierKey, Zkir,
@@ -144,10 +145,18 @@ fn resolver(materials: StdHashMap<String, ProvingKeyMaterial>) -> Resolver {
 }
 
 type ProvenTx = Tx<Signature, InMemoryDB>;
+type UnprovenTx = Transaction<Signature, ProofPreimageMarker, PedersenRandomness, InMemoryDB>;
+
+struct DeployAndCall {
+    state: TestState<InMemoryDB>,
+    deploy: ProvenTx,
+    unproven_call: UnprovenTx,
+    call: ProvenTx,
+}
 
 /// Deploys the contract and proves a call to it. The returned state has the
 /// deploy applied, and not the call.
-async fn deploy_and_call() -> (TestState<InMemoryDB>, ProvenTx, ProvenTx) {
+async fn deploy_and_call() -> DeployAndCall {
     let mut rng = StdRng::seed_from_u64(0x42);
 
     // The proof the contract will verify. It cannot come from ZKIR: a ZKIR
@@ -201,7 +210,7 @@ async fn deploy_and_call() -> (TestState<InMemoryDB>, ProvenTx, ProvenTx) {
 
     // Call it. The inner proof is the witness; its statement is the private
     // transcript the circuit binds as the instance to verify against.
-    let call_tx = {
+    let (unproven_call, call) = {
         // A call must carry a transcript. One `Noop` is the least a contract
         // can say, and field-reprs to the single zero the circuit declares.
         let transcripts = partition_transcripts(
@@ -236,11 +245,17 @@ async fn deploy_and_call() -> (TestState<InMemoryDB>, ProvenTx, ProvenTx) {
                 Timestamp::from_secs(0),
             ),
         );
-        tx_prove(rng.split(), &pre_tx, &resolver)
+        let tx = tx_prove(rng.split(), &pre_tx, &resolver)
             .await
-            .expect("call proving")
+            .expect("call proving");
+        (pre_tx, tx)
     };
-    (state, deploy_tx, call_tx)
+    DeployAndCall {
+        state,
+        deploy: deploy_tx,
+        unproven_call,
+        call,
+    }
 }
 
 fn unbalanced() -> WellFormedStrictness {
@@ -251,7 +266,11 @@ fn unbalanced() -> WellFormedStrictness {
 
 #[tokio::test]
 async fn contract_call_verifying_an_inner_proof() {
-    let (mut state, _, tx) = deploy_and_call().await;
+    let DeployAndCall {
+        mut state,
+        call: tx,
+        ..
+    } = deploy_and_call().await;
     let strictness = unbalanced();
     // Nothing here is vacuous only if the proof really carries what
     // `verify_proof` deferred, and well-formedness really discharges it.
@@ -270,6 +289,22 @@ async fn contract_call_verifying_an_inner_proof() {
     state.assert_apply(&tx, strictness);
 }
 
+#[tokio::test]
+#[ignore = "fails: midnightntwrk/midnight-ledger#934"]
+async fn the_call_costs_no_more_than_estimated_before_proving() {
+    let DeployAndCall {
+        unproven_call,
+        call,
+        ..
+    } = deploy_and_call().await;
+    let sealed = call.seal(StdRng::seed_from_u64(0x42));
+
+    let estimated = unproven_call.fees(&INITIAL_PARAMETERS, false).unwrap();
+    let actual = sealed.fees(&INITIAL_PARAMETERS, false).unwrap();
+
+    assert!(actual <= estimated, "{actual} > {estimated}");
+}
+
 /// Writes the transactions of [`deploy_and_call`] and the key material of
 /// [`circuits_of_every_ir_version`] under `$MIDNIGHT_LEDGER_FIXTURES_DIR`.
 #[tokio::test]
@@ -285,8 +320,8 @@ async fn write_fixtures() {
         std::fs::write(dir.join(file), bytes).expect("write fixture");
     };
 
-    let (_, deploy_tx, call_tx) = deploy_and_call().await;
-    for (name, tx) in [("deploy", &deploy_tx), ("call", &call_tx)] {
+    let DeployAndCall { deploy, call, .. } = deploy_and_call().await;
+    for (name, tx) in [("deploy", &deploy), ("call", &call)] {
         let mut bytes = Vec::new();
         serialize::tagged_serialize(tx, &mut bytes).expect("in-memory serialization");
         write("verify-proof", format!("{name}.tx"), &bytes);

@@ -12,12 +12,25 @@
 // limitations under the License.
 
 import '@/setup-proving';
-import { type ContractAddress, ContractOperation, Transaction } from '@midnightntwrk/ledger';
+import {
+  type ContractAddress,
+  ContractOperation,
+  ContractOperationVersionedVerifierKey,
+  sampleSigningKey,
+  Transaction,
+  VerifierKeyInsert
+} from '@midnightntwrk/ledger';
 import { useWasmProving } from '@/config';
 import { prove } from '@/proof-provider';
 import { TestResource } from '@/test-objects';
 import { TestState } from '@/test/utils/TestState';
-import { deployOperation, firstCall, noopCallTx, unbalancedStrictness } from '@/test/utils/contracts';
+import {
+  applyMaintenanceUpdate,
+  deployOperation,
+  firstCall,
+  noopCallTx,
+  unbalancedStrictness
+} from '@/test/utils/contracts';
 
 /**
  * Proves a one-`noop` call against each circuit in `resources/circuits`. The WASM ledger has no
@@ -69,6 +82,47 @@ describe('Ledger API - ContractCalls [@slow][@proving]', () => {
       expect(deserialized.toString()).toEqual(proven.toString());
       state.assertApply(deserialized, unbalancedStrictness());
     });
+
+    /**
+     * @given An unproven call
+     * @when Proving and binding it
+     * @then Should cost no more in fees than the unproven call was estimated at
+     */
+    test('should cost no more in fees once proven than estimated before proving', async () => {
+      const unproven = noopCallTx(state, addr, circuit.name, op, circuit.name);
+
+      const proven = await prove(unproven);
+
+      expect(proven.bind().fees(state.ledger.parameters)).toBeLessThanOrEqual(unproven.fees(state.ledger.parameters));
+    });
+  });
+
+  /**
+   * @given A contract deployed with a verifier-key[v7], then given a verifier-key[v8] by a maintenance update
+   * @when Proving a call against the circuit of each key
+   * @then Should yield a V3 and a V4 proof, and apply both
+   */
+  test.skipIf(useWasmProving)('should prove a call against either circuit of an upgraded operation', async () => {
+    const [OLD, NEW] = ['ir-3.1', 'ir-4.0'] as const;
+    const ENTRY_POINT = 'op';
+    const state = TestState.new();
+    const maintainer = sampleSigningKey();
+    const deployed = new ContractOperation();
+    deployed.verifierKey = TestResource.circuit(OLD).verifierKey;
+    const addr = deployOperation(state, ENTRY_POINT, deployed, maintainer);
+
+    const newKey = new ContractOperationVersionedVerifierKey('v5', TestResource.circuit(NEW).verifierKey);
+    const update = applyMaintenanceUpdate(state, addr, [new VerifierKeyInsert(ENTRY_POINT, newKey)], maintainer);
+    expect(update.type).toEqual('success');
+    const upgraded = state.ledger.index(addr)!.operation(ENTRY_POINT)!;
+
+    const viaOld = await prove(noopCallTx(state, addr, ENTRY_POINT, upgraded, OLD));
+    expect(firstCall(viaOld).proof.toString(true)).toMatch(PROOF_SHAPE.V3);
+    state.assertApply(viaOld, unbalancedStrictness());
+
+    const viaNew = await prove(noopCallTx(state, addr, ENTRY_POINT, upgraded, NEW));
+    expect(firstCall(viaNew).proof.toString(true)).toMatch(PROOF_SHAPE.V4);
+    state.assertApply(viaNew, unbalancedStrictness());
   });
 
   /**
