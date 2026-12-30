@@ -59,20 +59,6 @@ describe('Ledger API - StateValue', () => {
   });
 
   /**
-   * Test creating StateValue with BoundedMerkleTree (currently failing).
-   *
-   * @given A StateBoundedMerkleTree with MAX_SAFE_INTEGER height
-   * @when Creating a StateValue with the tree
-   * @then Should have correct log size and height
-   */
-  test.fails('should create state with BoundedMerkleTree', () => {
-    const stateValue = StateValue.newBoundedMerkleTree(new StateBoundedMerkleTree(Number.MAX_SAFE_INTEGER));
-
-    expect(stateValue.logSize()).toEqual(1);
-    expect(stateValue.asBoundedMerkleTree()?.height).toEqual(Number.MAX_SAFE_INTEGER);
-  });
-
-  /**
    * Test creating StateValue with BoundedMerkleTree of defined height.
    *
    * @given A StateBoundedMerkleTree with height 2

@@ -629,10 +629,7 @@ describe('Ledger API - UnshieldedOffer', () => {
      * An UnshieldedOffer spending a UTXO owned by an ECDSA
      * verifying key, signed by the matching ECDSA secret key, must round-trip
      * through `wellFormed` and `apply` and actually consume the source UTXO.
-     * This covers the e2e no-proving path for ECDSA-owned UTXO spends
-     * exclusive of cryptographic verification (the offer-signature check is
-     * gated on a sealed binding, which only exists post-proving; the raw
-     * `verifySignature` ECDSA path is exercised by the function-level tests).
+     * Offer signatures are only checked on a bound transaction, hence the `bind`.
      *
      * @given A ledger with NIGHT distributed to an ECDSA-derived address and
      *   an Intent spending that UTXO with a matching ECDSA signature
@@ -660,13 +657,13 @@ describe('Ledger API - UnshieldedOffer', () => {
       const outputs: UtxoOutput[] = [{ value: sourceUtxo.value, owner: sampleUserAddress(), type: sourceUtxo.type }];
 
       intent.guaranteedUnshieldedOffer = UnshieldedOffer.new(inputs, outputs, []);
-      const sig = signData(ecdsaSk, intent.signatureData(0));
+      const sig = signData(ecdsaSk, intent.signatureData(1));
       intent.guaranteedUnshieldedOffer = intent.guaranteedUnshieldedOffer.addSignatures([new SignatureEnabled(sig)]);
 
       const tx = Transaction.fromParts(LOCAL_TEST_NETWORK_ID, undefined, undefined, intent);
       const strictness = new WellFormedStrictness();
       strictness.enforceBalancing = false;
-      state.assertApply(tx, strictness);
+      state.assertApply(tx.bind(), strictness);
 
       expect(Array.from(state.ledger.utxo.utxos).find((u) => u.intentHash === sourceUtxo.intentHash)).toBeUndefined();
     });

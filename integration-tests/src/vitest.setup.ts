@@ -11,19 +11,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { webcrypto } from 'node:crypto';
 import { beforeEach, expect } from 'vitest';
 import { createDefaultTestLogger } from './logger';
+import { seededCrypto, TEST_SEED } from './seeded-crypto';
 
 // eslint-disable-next-line no-undef
 Object.defineProperty(globalThis, 'crypto', {
-  value: webcrypto,
+  value: seededCrypto,
   writable: false
 });
 
 const logger = await createDefaultTestLogger();
 // eslint-disable-next-line @typescript-eslint/no-explicit-any, no-undef
 (globalThis as any).logger = logger;
+
+logger.info(`MN_TEST_SEED=${TEST_SEED} for ${expect.getState().testPath}`);
 
 beforeEach(() => {
   logger.info(`Running: ${expect.getState().testPath} -> '${expect.getState().currentTestName}'`);

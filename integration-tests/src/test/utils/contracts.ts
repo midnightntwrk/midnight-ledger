@@ -21,6 +21,7 @@ import {
   ContractMaintenanceAuthority,
   type ContractOperation,
   ContractState,
+  MaintenanceUpdate,
   type PreBinding,
   PrePartitionContractCall,
   type PreProof,
@@ -29,10 +30,16 @@ import {
   QueryContext,
   type SignatureEnabled,
   type Signaturish,
+  signatureVerifyingKey,
+  signData,
+  type SigningKey,
+  type SingleUpdate,
+  StateValue,
   Transaction,
+  type TransactionResult,
   WellFormedStrictness
 } from '@midnightntwrk/ledger';
-import { LOCAL_TEST_NETWORK_ID } from '@/test-objects';
+import { LOCAL_TEST_NETWORK_ID, ONE_KB } from '@/test-objects';
 import { plus1Hour, testIntents } from '@/test-utils';
 import { type TestState } from '@/test/utils/TestState';
 
@@ -44,10 +51,28 @@ export const unbalancedStrictness = (): WellFormedStrictness => {
   return strictness;
 };
 
-export const deployOperation = (state: TestState, entryPoint: string, op: ContractOperation): ContractAddress => {
+export const largeDeploy = (): ContractDeploy => {
+  const cells = Array.from({ length: 12 }, (_, i) =>
+    StateValue.newCell({
+      value: [new Uint8Array(100 * ONE_KB).fill(i + 1)],
+      alignment: [{ tag: 'atom', value: { tag: 'bytes', length: 100 * ONE_KB } }]
+    })
+  );
+  const contract = new ContractState();
+  contract.data = new ChargedState(cells.reduce((array, cell) => array.arrayPush(cell), StateValue.newArray()));
+  return new ContractDeploy(contract);
+};
+
+export const deployOperation = (
+  state: TestState,
+  entryPoint: string,
+  op: ContractOperation,
+  maintainer?: SigningKey
+): ContractAddress => {
   const contract = new ContractState();
   contract.setOperation(entryPoint, op);
-  contract.maintenanceAuthority = new ContractMaintenanceAuthority([], 1, 0n);
+  const committee = maintainer === undefined ? [] : [signatureVerifyingKey(maintainer)];
+  contract.maintenanceAuthority = new ContractMaintenanceAuthority(committee, 1, 0n);
   const deploy = new ContractDeploy(contract);
   const tx = Transaction.fromParts(
     LOCAL_TEST_NETWORK_ID,
@@ -57,6 +82,24 @@ export const deployOperation = (state: TestState, entryPoint: string, op: Contra
   );
   state.assertApply(tx.eraseProofs(), unbalancedStrictness());
   return deploy.address;
+};
+
+export const applyMaintenanceUpdate = (
+  state: TestState,
+  address: ContractAddress,
+  updates: SingleUpdate[],
+  maintainer: SigningKey
+): TransactionResult => {
+  const { counter } = state.ledger.index(address)!.maintenanceAuthority;
+  const unsigned = new MaintenanceUpdate(address, updates, counter);
+  const update = unsigned.addSignature(0n, signData(maintainer, unsigned.dataToSign));
+  const tx = Transaction.fromParts(
+    LOCAL_TEST_NETWORK_ID,
+    undefined,
+    undefined,
+    testIntents([], [update], [], state.time)
+  );
+  return state.apply(tx.eraseProofs(), unbalancedStrictness());
 };
 
 export const noopCallTx = (

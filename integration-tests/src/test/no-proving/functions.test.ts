@@ -129,6 +129,18 @@ describe('Ledger API - functions', () => {
   });
 
   /**
+   * @given A signature by one key
+   * @when Verifying it with the verifying key of another
+   * @then Should return false
+   */
+  test('should not verify a signature by another key', () => {
+    const data = new TextEncoder().encode('Hello world');
+    const signature = signData(sampleSigningKey(), data);
+
+    expect(verifySignature(signatureVerifyingKey(sampleSigningKey()), data, signature)).toEqual(false);
+  });
+
+  /**
    * Test signature verification with empty data.
    *
    * @given Empty byte array as message data
@@ -258,6 +270,21 @@ describe('Ledger API - functions', () => {
   });
 
   /**
+   * @given Two values and a commitment to them
+   * @when Committing again with the same inputs, other randomness and swapped values
+   * @then Only the same inputs should give the same commitment
+   */
+  test('should bind a communication commitment to its values and randomness', () => {
+    const [input, output] = [Static.alignedValue, Static.alignedValueCompress];
+    const randomness = communicationCommitmentRandomness();
+    const commitment = communicationCommitment(input, output, randomness);
+
+    expect(communicationCommitment(input, output, randomness)).toEqual(commitment);
+    expect(communicationCommitment(input, output, communicationCommitmentRandomness())).not.toEqual(commitment);
+    expect(communicationCommitment(output, input, randomness)).not.toEqual(commitment);
+  });
+
+  /**
    * Test transcript partitioning functionality.
    *
    * @given Two pre-transcripts with different query contexts and operations
@@ -357,6 +384,22 @@ describe('Ledger API - functions', () => {
   });
 
   /**
+   * @given Coin values at the edges of u128 and just outside them
+   * @when Creating shielded coin info
+   * @then Should accept only the values that fit
+   */
+  test('should create shielded coin info only for u128 values', () => {
+    const { raw } = Random.shieldedTokenType();
+    const maxU128 = 2n ** 128n - 1n;
+    const outOfBounds = "Couldn't deserialize u128 from a BigInt outside u128::MIN..u128::MAX bounds";
+
+    expect(createShieldedCoinInfo(raw, 0n).value).toEqual(0n);
+    expect(createShieldedCoinInfo(raw, maxU128).value).toEqual(maxU128);
+    expect(() => createShieldedCoinInfo(raw, -1n)).toThrow(outOfBounds);
+    expect(() => createShieldedCoinInfo(raw, maxU128 + 1n)).toThrow(outOfBounds);
+  });
+
+  /**
    * Test coin nullifier generation.
    *
    * @given ZswapSecretKeys and shielded coin info
@@ -369,6 +412,23 @@ describe('Ledger API - functions', () => {
     const nullifier = coinNullifier(coinInfo, secretKeys.coinSecretKey);
 
     expect(nullifier.toString()).toMatch(HEX_64_REGEX);
+  });
+
+  /**
+   * @given Two coins and two secret keys
+   * @when Generating nullifiers
+   * @then Should depend on both the coin and the key, and on nothing else
+   */
+  test('should derive the coin nullifier from the coin and the key', () => {
+    const { coinSecretKey } = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
+    const { coinSecretKey: otherKey } = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(2));
+    const coin = createShieldedCoinInfo(Random.shieldedTokenType().raw, 100n);
+    const otherCoin = createShieldedCoinInfo(coin.type, coin.value);
+    const nullifier = coinNullifier(coin, coinSecretKey);
+
+    expect(coinNullifier(coin, coinSecretKey)).toEqual(nullifier);
+    expect(coinNullifier(otherCoin, coinSecretKey)).not.toEqual(nullifier);
+    expect(coinNullifier(coin, otherKey)).not.toEqual(nullifier);
   });
 
   /**
@@ -610,6 +670,7 @@ describe('Ledger API - functions', () => {
     expect(result[0]).toHaveLength(32); // EC point size
     expect(result[0]).not.toEqual(pointA[0]); // Result differs from inputs
     expect(result[0]).not.toEqual(pointB[0]);
+    expect(ecAdd(pointB, pointA)).toEqual(result);
   });
 
   test('ecMul', () => {
@@ -925,8 +986,6 @@ describe('Ledger API - functions', () => {
       'Error: value deserialized as aligned failed alignment check'
     );
   });
-
-  test.todo('createZswapInput');
 
   describe('ECDSA signature kind', () => {
     /**

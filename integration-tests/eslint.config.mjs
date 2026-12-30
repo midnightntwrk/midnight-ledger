@@ -82,14 +82,18 @@ export default defineConfig([globalIgnores([
     },
 
     rules: {
-        "@typescript-eslint/no-unused-vars": "warn",
+        "@typescript-eslint/no-unused-vars": ["warn", {
+            argsIgnorePattern: "^_",
+            varsIgnorePattern: "^_",
+            destructuredArrayIgnorePattern: "^_",
+        }],
         "@typescript-eslint/explicit-member-accessibility": "off",
         "@typescript-eslint/no-object-literal-type-assertion": "off",
         "@typescript-eslint/prefer-interface": "off",
         "@typescript-eslint/camelcase": "off",
         "@typescript-eslint/explicit-function-return-type": "off",
         "@typescript-eslint/no-require-imports": "error",
-        "@typescript-eslint/no-use-before-define": "warn",
+        "@typescript-eslint/no-use-before-define": ["warn", { functions: false, variables: false }],
         "@typescript-eslint/no-shadow": "error",
         "@typescript-eslint/no-explicit-any": "warn",
         "@typescript-eslint/consistent-type-imports": "error",

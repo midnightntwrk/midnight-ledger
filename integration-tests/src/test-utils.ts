@@ -39,12 +39,6 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-export const delay = (ms: number) => {
-  return new Promise((resolve) => {
-    setTimeout(resolve, ms);
-  });
-};
-
 export const loadBinaryFile = (pathToFile: string) => {
   const filePath = path.join(__dirname, pathToFile);
   logger.info(`Loading binary file from: ${filePath}`);
@@ -56,30 +50,15 @@ interface Serializable {
   serialize: () => Uint8Array;
 }
 
-export function assertSerializationSuccess<
-  T extends Serializable,
-  S extends Signaturish,
-  P extends Proofish,
-  B extends Bindingish
->(serializable: T, markerS?: S['instance'], markerP?: P['instance'], markerB?: B['instance']) {
+type Marker = Signaturish['instance'] | Proofish['instance'] | Bindingish['instance'];
+type Deserializer = { deserialize: (...args: (Marker | Uint8Array)[]) => Serializable };
+
+export function assertSerializationSuccess(serializable: Serializable, ...markers: (Marker | undefined)[]) {
   const serialized = serializable.serialize();
-  let deserialized;
-  if (markerS && markerP && markerB) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    deserialized = (serializable.constructor as any).deserialize(markerS, markerP, markerB, serialized);
-  } else if (markerS && markerP) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    deserialized = (serializable.constructor as any).deserialize(markerS, markerP, serialized);
-  } else if (markerP) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    deserialized = (serializable.constructor as any).deserialize(markerP, serialized);
-  } else if (markerS) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    deserialized = (serializable.constructor as any).deserialize(markerS, serialized);
-  } else {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    deserialized = (serializable.constructor as any).deserialize(serialized);
-  }
+  const { deserialize } = serializable.constructor as unknown as Deserializer;
+  const deserialized = deserialize(...markers.filter((marker) => marker !== undefined), serialized);
+
+  expect(Buffer.from(deserialized.serialize()).equals(Buffer.from(serialized))).toBe(true);
   expect(deserialized.toString()).toEqual(serializable.toString());
 }
 
@@ -104,19 +83,17 @@ export const sortBigIntArray = (arr: bigint[]): bigint[] => {
   return arr.sort((a, b) => Number(a - b));
 };
 
-export const corruptSignature = (signature: Signature): Signature => {
-  const bytes = Buffer.from(signature.value, 'hex');
-  const randomIndex = Math.floor(Math.random() * (bytes.length - 4));
-  const randomBit = Math.floor(Math.random() * 8);
-
-  const bitMask = 2 ** randomBit;
+export const corruptSignature = ({ tag, value }: Signature): Signature => {
+  const bytes = Buffer.from(value, 'hex');
   // eslint-disable-next-line no-bitwise
-  bytes[4 + randomIndex] ^= bitMask;
-  return { tag: signature.tag, value: bytes.toString('hex') };
+  bytes[bytes.length - 1] ^= 1;
+  return { tag, value: bytes.toString('hex') };
 };
 
 export const generateHex = (len: number) =>
-  [...Array(len)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
+  Buffer.from(crypto.getRandomValues(new Uint8Array(Math.ceil(len / 2))))
+    .toString('hex')
+    .slice(0, len);
 
 /**
  * Creates a valid ZSwapInput using wallet spend method

@@ -939,7 +939,6 @@ describe('Ledger API - Transaction', () => {
 
     tx.wellFormed(state.ledger, unbalancedStrictness, state.time);
     const balanced = state.balanceTx(tx.eraseProofs());
-    console.log(tx.toString());
     state.assertApply(balanced, balancedStrictness);
 
     const arr = state.ledger.index(addr)!.data.state.asArray()!;

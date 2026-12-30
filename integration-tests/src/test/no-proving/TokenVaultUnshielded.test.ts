@@ -74,7 +74,7 @@ import {
 
 import { TestState } from '@/test/utils/TestState';
 import { INITIAL_NIGHT_AMOUNT, LOCAL_TEST_NETWORK_ID, Random, Static, TestResource } from '@/test-objects';
-import { testIntents } from '@/test-utils';
+import { mapFindByKey, testIntents } from '@/test-utils';
 import {
   cellRead,
   counterIncrement,
@@ -310,11 +310,6 @@ describe('Ledger API - TokenVault Unshielded', () => {
     const ops = setupOperations();
     const contractAddr = deployContract(state, ownerSk, ownerPk, ops);
 
-    console.log(':: Unshielded Deposit with UTXO Change');
-    console.log(`   UTXO amount: ${UTXO_AMOUNT}`);
-    console.log(`   Deposit amount: ${DEPOSIT_AMOUNT}`);
-    console.log(`   Change amount: ${CHANGE_AMOUNT}`);
-
     // Build the deposit transaction
     // The transcript declares how much the contract receives
     const tokenTypeValue = encodeUnshieldedTokenType(tokenColor);
@@ -394,12 +389,10 @@ describe('Ledger API - TokenVault Unshielded', () => {
     const finalUserUtxos = [...state.utxos].filter((utxo) => utxo.type === tokenColor && utxo.owner === userAddress);
     const changeUtxo = finalUserUtxos.find((utxo) => utxo.value === CHANGE_AMOUNT);
     expect(changeUtxo).toBeDefined();
-    console.log(`   User received change UTXO: ${changeUtxo!.value}`);
 
     // Verify original UTXO was consumed (no longer in state)
     const originalStillExists = finalUserUtxos.find((utxo) => utxo.value === UTXO_AMOUNT);
     expect(originalStillExists).toBeUndefined();
-    console.log('   Original UTXO consumed ✓');
   });
 
   test('partitionTranscripts uses the TransactionShape it is given', () => {
@@ -473,9 +466,6 @@ describe('Ledger API - TokenVault Unshielded', () => {
     const ops = setupOperations();
     const contractAddr = deployContract(state, ownerSk, ownerPk, ops);
 
-    console.log(':: Unshielded Withdrawal Test');
-    console.log(`   Depositing: ${DEPOSIT_AMOUNT} tokens to contract`);
-
     // Step 1: Deposit all tokens to contract (full UTXO, no change)
     const tokenTypeValue = encodeUnshieldedTokenType(tokenColor);
     const depositAmountValue = encodeAmount(DEPOSIT_AMOUNT);
@@ -534,9 +524,6 @@ describe('Ledger API - TokenVault Unshielded', () => {
 
     const balancedDeposit = state.balanceTx(depositTx.eraseProofs());
     state.assertApply(balancedDeposit, depositStrictness);
-
-    console.log(`   Contract now has: ${DEPOSIT_AMOUNT} tokens`);
-    console.log(`   Withdrawing: ${WITHDRAW_AMOUNT} tokens to user`);
 
     // Step 2: Withdraw partial amount - contract sends, user receives UTXO
     //
@@ -658,12 +645,12 @@ describe('Ledger API - TokenVault Unshielded', () => {
     const withdrawCounter = stateArrayAfterWithdraw[STATE_IDX_TOTAL_UNSHIELDED_WITHDRAWALS].asCell();
     expect(withdrawCounter).toBeDefined();
 
+    expect(mapFindByKey(contractAfterWithdraw.balance, tokenType)).toEqual(REMAINING_IN_CONTRACT);
+
     // Verify the user received the withdrawn UTXO
     const finalUserUtxos = [...state.utxos].filter((utxo) => utxo.type === tokenColor && utxo.owner === userAddress);
     const withdrawnUtxo = finalUserUtxos.find((utxo) => utxo.value === WITHDRAW_AMOUNT);
     expect(withdrawnUtxo).toBeDefined();
-    console.log(`   User received UTXO: ${withdrawnUtxo!.value} tokens`);
-    console.log(`   Contract retains: ${REMAINING_IN_CONTRACT} tokens (in balance)`);
   });
 
   /** Verify that receiveUnshielded increases gas compared to a baseline without unshielded ops. */

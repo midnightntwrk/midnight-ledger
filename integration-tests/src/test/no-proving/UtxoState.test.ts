@@ -73,7 +73,7 @@ describe('Ledger API - UtxoState', () => {
     const strictness = new WellFormedStrictness();
     strictness.enforceBalancing = false;
     const verifiedTransaction = proofErasedTransaction.wellFormed(ledgerState, strictness, new Date(0));
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
     const [ledgerStateAfter, _txResult] = ledgerState.apply(
       verifiedTransaction,
       new TransactionContext(ledgerState, blockContext, new Set())
@@ -123,7 +123,7 @@ describe('Ledger API - UtxoState', () => {
     const strictness = new WellFormedStrictness();
     strictness.enforceBalancing = false;
     const verifiedTransaction = proofErasedTransaction.wellFormed(ledgerState, strictness, new Date(0));
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
     const [ledgerStateAfter, _txResult] = ledgerState.apply(
       verifiedTransaction,
       new TransactionContext(ledgerState, blockContext, new Set())
@@ -176,7 +176,7 @@ describe('Ledger API - UtxoState', () => {
     const strictness = new WellFormedStrictness();
     strictness.enforceBalancing = false;
     const verifiedTransaction = proofErasedTransaction.wellFormed(ledgerState, strictness, new Date(0));
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
     const [ledgerStateAfter, _txResult] = ledgerState.apply(
       verifiedTransaction,
       new TransactionContext(ledgerState, blockContext, new Set())

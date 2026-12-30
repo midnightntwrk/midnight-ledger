@@ -69,7 +69,6 @@ export class RuntimeCoinCommitmentUtils {
   }
 
   static assertOutcomes(coin: AlignedValue, recipient: AlignedValue) {
-    console.log(JSON.stringify(coin, null, 4), JSON.stringify(recipient, null, 4));
     const commitment = runtimeCoinCommitment(coin, recipient);
 
     expect(commitment).toBeDefined();

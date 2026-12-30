@@ -11,7 +11,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { Zkir } from '@midnightntwrk/zkir-v4';
+import { jsonIrToBinary, Zkir } from '@midnightntwrk/zkir-v4';
 import { describe, it, expect } from 'vitest';
 import { keyMaterialProvider } from '../../test-objects';
 
@@ -38,5 +38,22 @@ describe('ZKIRV4', () => {
     const serializedLoaded = (await keyMaterialProvider.lookupKey(keyLocation))!.ir;
 
     expect(Buffer.from(serializedFromJson)).toEqual(serializedLoaded);
+  });
+
+  it.concurrent.each(keys)('converts the JSON IR of $keyLocation to its binary IR', async ({ keyLocation }) => {
+    const jsonZkir = await keyMaterialProvider.lookupJsonIr(keyLocation);
+
+    const binary = jsonIrToBinary(jsonZkir!);
+
+    expect(Buffer.from(binary)).toEqual((await keyMaterialProvider.lookupKey(keyLocation))!.ir);
+  });
+
+  it.each([
+    ['', 'EOF while parsing a value'],
+    ['{}', 'Expected a version entry'],
+    ['{"version":{"major":3,"minor":1}}', 'Unhandled version: 3.1']
+  ])('refuses to convert %j, which is not ZKIR v4', (json, error) => {
+    expect(() => jsonIrToBinary(json)).toThrow(error);
+    expect(() => Zkir.fromJson(json)).toThrow(error);
   });
 });

@@ -120,7 +120,7 @@ describe('Ledger API - ZswapOffer', () => {
     const verifiedTransaction = unprovenTransaction.wellFormed(ledgerState, strictness, new Date(0));
     const { events } = ledgerState.apply(verifiedTransaction, transactionContext)[1];
     const appliedTxLocalState = localState.replayEvents(secretKeys, events);
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
     const [_, unprovenInput] = appliedTxLocalState.spend(secretKeys, qualifiedCoinInfoToSpend, 0);
     const unprovenOffer2 = ZswapOffer.fromInput(unprovenInput, coinInfo.type, coinInfo.value);
 

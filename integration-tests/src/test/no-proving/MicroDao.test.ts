@@ -129,7 +129,6 @@ describe('Ledger API - MicroDao', () => {
       persistentCommit([ATOM_BYTES_32], sep, [Static.trimTrailingZeros(partSks[0])]),
       persistentCommit([ATOM_BYTES_32], sep, [Static.trimTrailingZeros(partSks[1])])
     ];
-    const partNames = ['red', 'blue'];
     const partVotes = [true, false];
 
     const fundsBefore = getCurrentFunds(state.zswap.coins, token);
@@ -162,7 +161,6 @@ describe('Ledger API - MicroDao', () => {
       token,
       partSks,
       partPks,
-      partNames,
       buyInOp: ops.buyInOp,
       unbalancedStrictness,
       balancedStrictness
@@ -175,7 +173,6 @@ describe('Ledger API - MicroDao', () => {
       partSks,
       partPks,
       partVotes,
-      partNames,
       voteCommitOp: ops.voteCommitOp,
       unbalancedStrictness,
       balancedStrictness
@@ -198,7 +195,6 @@ describe('Ledger API - MicroDao', () => {
       addr,
       partSks,
       partVotes,
-      partNames,
       voteRevealOp: ops.voteRevealOp,
       unbalancedStrictness,
       balancedStrictness
@@ -229,9 +225,6 @@ describe('Ledger API - MicroDao', () => {
 
     const fundsAfter = getCurrentFunds(state.zswap.coins, token);
 
-    console.log(
-      `We started with ${fundsBefore} tokens, and ended with ${fundsAfter}. ${fundsBefore - fundsAfter} lost to fees, and hopefully not the contract`
-    );
     expect(fundsBefore - fundsAfter).toBe(0n);
   });
 
@@ -277,8 +270,6 @@ describe('Ledger API - MicroDao', () => {
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }): { addr: ContractAddress; encodedAddr: Uint8Array } {
-    console.log(':: Part 1: Deploy');
-
     const contract = new ContractState();
     contract.setOperation(ADVANCE, ops.advanceOp);
     contract.setOperation(BUY_IN, ops.buyInOp);
@@ -327,8 +318,6 @@ describe('Ledger API - MicroDao', () => {
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }) {
-    console.log(':: Part 2: Setting topic');
-
     const coinPk = Static.trimTrailingZeros(encodeCoinPublicKey(state.zswapKeys.coinPublicKey));
 
     const context = new QueryContext(new ChargedState(state.ledger.index(addr)!.data.state), addr);
@@ -403,7 +392,6 @@ describe('Ledger API - MicroDao', () => {
     token,
     partSks,
     partPks,
-    partNames,
     buyInOp,
     unbalancedStrictness,
     balancedStrictness
@@ -414,19 +402,13 @@ describe('Ledger API - MicroDao', () => {
     token: ShieldedTokenType;
     partSks: Uint8Array[];
     partPks: Value[];
-    partNames: string[];
     buyInOp: ContractOperation;
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }) {
-    console.log(':: Part 3: Buy-in');
-
     for (let i = 0; i < partSks.length; i++) {
       const sk = partSks[i];
       const pk = partPks[i];
-      const name = partNames[i];
-
-      console.log(`  :: Part ${name}`);
 
       const coin = createShieldedCoinInfo(token.raw, 100_000n);
       let out = ZswapOutput.newContractOwned(coin, undefined, addr);
@@ -450,7 +432,7 @@ describe('Ledger API - MicroDao', () => {
       );
       const coinValue = bigIntToValue(encodedCoin.value);
 
-      const potHasCoin = name !== 'red';
+      const potHasCoin = i > 0;
       const publicTranscript: Op<null>[] = [
         ...kernelSelf(),
         ...kernelClaimZswapCoinReceive(coinCom),
@@ -667,7 +649,6 @@ describe('Ledger API - MicroDao', () => {
     partSks,
     partPks,
     partVotes,
-    partNames,
     voteCommitOp,
     unbalancedStrictness,
     balancedStrictness
@@ -677,19 +658,14 @@ describe('Ledger API - MicroDao', () => {
     partSks: Uint8Array[];
     partPks: Value[];
     partVotes: boolean[];
-    partNames: string[];
     voteCommitOp: ContractOperation;
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }) {
-    console.log(':: Part 4: Vote commitment');
-
     for (let i = 0; i < partSks.length; i++) {
       const sk = partSks[i];
       const pk = partPks[i];
       const vote = partVotes[i];
-      const name = partNames[i];
-      console.log(`  :: ${name}`);
 
       const contract = state.ledger.index(addr)!;
       expect(contract.data.state.type()).toBe('array');
@@ -806,8 +782,6 @@ describe('Ledger API - MicroDao', () => {
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }) {
-    console.log(':: Part 5: Advance to reveal phase');
-
     const program = programWithResults(
       [
         ...cellRead(getKey(1), false),
@@ -860,7 +834,6 @@ describe('Ledger API - MicroDao', () => {
     addr,
     partSks,
     partVotes,
-    partNames,
     voteRevealOp,
     unbalancedStrictness,
     balancedStrictness
@@ -869,19 +842,13 @@ describe('Ledger API - MicroDao', () => {
     addr: ContractAddress;
     partSks: Uint8Array[];
     partVotes: boolean[];
-    partNames: string[];
     voteRevealOp: ContractOperation;
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }) {
-    console.log(':: Part 6: Vote revealing');
-
     for (let i = 0; i < partSks.length; i++) {
       const sk = partSks[i];
       const vote = partVotes[i];
-      const name = partNames[i];
-
-      console.log(`  :: Part ${name}`);
 
       const cm = persistentCommit(
         [ATOM_BYTES_32],
@@ -899,11 +866,11 @@ describe('Ledger API - MicroDao', () => {
       let arr = contract.data.state.asArray()!;
       const commitedVotes = arr[7];
 
-      expect(commitedVotes.type(), 'array');
+      expect(commitedVotes.type()).toBe('array');
       arr = commitedVotes.asArray()!;
       const mtreeValue = arr[0];
 
-      expect(mtreeValue.type(), 'boundedMerkleTree');
+      expect(mtreeValue.type()).toBe('boundedMerkleTree');
       const tree = mtreeValue.asBoundedMerkleTree()!;
       const pathRoot = tree.root();
       const path = tree.findPathForLeaf({ value: cm, alignment: [ATOM_BYTES_32] });
@@ -988,8 +955,6 @@ describe('Ledger API - MicroDao', () => {
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }) {
-    console.log(':: Part 7: Advance to final phase');
-
     const program = programWithResults(
       [
         ...cellRead(getKey(1), false),
@@ -1057,17 +1022,15 @@ describe('Ledger API - MicroDao', () => {
     unbalancedStrictness: WellFormedStrictness;
     balancedStrictness: WellFormedStrictness;
   }) {
-    console.log(':: Part 8: Cash Out');
-
     const coinPk = Static.trimTrailingZeros(encodeCoinPublicKey(state.zswapKeys.coinPublicKey));
     const encodedBeneficiary = Static.trimTrailingZeros(Static.encodeFromHex(beneficiary));
 
     const contract = state.ledger.index(addr)!;
-    expect(contract.data.state.type(), 'array');
+    expect(contract.data.state.type()).toBe('array');
 
     const arr = contract.data.state.asArray()!;
     const potVal = arr[11];
-    expect(potVal.type(), 'cell');
+    expect(potVal.type()).toBe('cell');
 
     const { value } = potVal.asCell();
     const valueAsBigInt = valueToBigInt([value[2]]);

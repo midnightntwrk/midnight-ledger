@@ -12,17 +12,23 @@
 // limitations under the License.
 
 import {
+  type ContractAddress,
+  ContractOperation,
   ContractOperationVersion,
   ContractOperationVersionedVerifierKey,
   MaintenanceUpdate,
   sampleContractAddress,
   sampleSigningKey,
   signData,
+  type SigningKey,
+  type SingleUpdate,
   VerifierKeyInsert,
   VerifierKeyRemove
 } from '@midnightntwrk/ledger';
-import { Random } from '@/test-objects';
+import { Random, TestResource } from '@/test-objects';
+import { applyMaintenanceUpdate, deployOperation } from '@/test/utils/contracts';
 import { SignatureKindMarker } from '@/test/utils/Markers';
+import { TestState } from '@/test/utils/TestState';
 
 describe('Ledger API - MaintenanceUpdate', () => {
   /**
@@ -224,6 +230,110 @@ describe('Ledger API - MaintenanceUpdate', () => {
       rebuilt = rebuilt.addSignature(1n, ecdsaSig);
 
       expect(rebuilt.toString()).toEqual(update.toString());
+    });
+  });
+
+  describe('applied to an operation holding a verifier-key[v6]', () => {
+    const OPERATION = 'op';
+    const VERSION_OF_KEY = { 6: 'v3', 7: 'v4', 8: 'v5' } as const;
+    type KeyVersion = keyof typeof VERSION_OF_KEY;
+    const opVersion = (keyVersion: KeyVersion) => VERSION_OF_KEY[keyVersion].toUpperCase();
+
+    const insert = (keyVersion: KeyVersion) =>
+      new VerifierKeyInsert(
+        OPERATION,
+        new ContractOperationVersionedVerifierKey(VERSION_OF_KEY[keyVersion], TestResource.realVerifierKey(keyVersion))
+      );
+    const remove = (keyVersion: KeyVersion) =>
+      new VerifierKeyRemove(OPERATION, new ContractOperationVersion(VERSION_OF_KEY[keyVersion]));
+
+    let state: TestState;
+    let maintainer: SigningKey;
+    let address: ContractAddress;
+    const contract = () => state.ledger.index(address)!;
+    const newestKey = () => contract().operation(OPERATION)?.verifierKey;
+
+    const expectApplied = (...updates: SingleUpdate[]) =>
+      expect(applyMaintenanceUpdate(state, address, updates, maintainer).type).toEqual('success');
+
+    const expectRefused = (update: SingleUpdate, error: string) => {
+      const before = contract().serialize();
+
+      const result = applyMaintenanceUpdate(state, address, [update], maintainer);
+
+      expect(result.type).toEqual('partialSuccess');
+      expect(result.error).toEqual(error);
+      expect(contract().serialize()).toEqual(before);
+    };
+
+    beforeEach(() => {
+      state = TestState.new();
+      maintainer = sampleSigningKey();
+      const op = new ContractOperation();
+      op.verifierKey = TestResource.realVerifierKey(6);
+      address = deployOperation(state, OPERATION, op, maintainer);
+    });
+
+    /**
+     * @given A deployed operation holding a verifier-key[v6]
+     * @when Inserting a verifier-key[v7], then a verifier-key[v8]
+     * @then Should expose each as the operation's newest key in turn
+     */
+    test('should add a key of each newer version', () => {
+      expectApplied(insert(7));
+      expect(newestKey()).toEqual(TestResource.realVerifierKey(7));
+
+      expectApplied(insert(8));
+      expect(newestKey()).toEqual(TestResource.realVerifierKey(8));
+    });
+
+    /**
+     * @given An operation holding a key of every version
+     * @when Removing them newest first
+     * @then Should fall back to the next newest key each time, and drop the operation with its last key
+     */
+    test('should fall back to the next newest key as each version is removed', () => {
+      expectApplied(insert(7), insert(8));
+
+      expectApplied(remove(8));
+      expect(newestKey()).toEqual(TestResource.realVerifierKey(7));
+
+      expectApplied(remove(7));
+      expect(newestKey()).toEqual(TestResource.realVerifierKey(6));
+
+      expectApplied(remove(6));
+      expect(contract().operations()).toEqual([]);
+    });
+
+    /**
+     * @given An operation holding a verifier-key[v6] and a verifier-key[v8]
+     * @when Removing the older one
+     * @then Should keep exposing the newer one
+     */
+    test('should keep a newer key when an older one is removed', () => {
+      expectApplied(insert(8), remove(6));
+
+      expect(newestKey()).toEqual(TestResource.realVerifierKey(8));
+    });
+
+    /**
+     * @given An operation that already holds a key of a version
+     * @when Inserting another key of that version
+     * @then Should fail the update and leave the contract as it was
+     */
+    test.each([6, 8] as const)('should refuse a second verifier-key[v%i]', (keyVersion) => {
+      expectApplied(insert(8));
+
+      expectRefused(insert(keyVersion), `the verifier key for op version ${opVersion(keyVersion)} was already present`);
+    });
+
+    /**
+     * @given An operation holding no key of a version
+     * @when Removing the key of that version
+     * @then Should fail the update and leave the contract as it was
+     */
+    test.each([7, 8] as const)('should refuse to remove a verifier-key[v%i] it does not hold', (keyVersion) => {
+      expectRefused(remove(keyVersion), `the verifier key for op version ${opVersion(keyVersion)} was not present`);
     });
   });
 });

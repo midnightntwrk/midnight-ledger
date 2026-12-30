@@ -178,7 +178,7 @@ describe('Ledger API - StateBoundedMerkleTree', () => {
    * @when Computing the root
    * @then Should return a valid root with value and alignment
    */
-  test("'root' should return undefined for an unhashed non-empty tree", () => {
+  test("'root' should return a root for a rehashed non-empty tree", () => {
     let stateBoundedMerkleTree = new StateBoundedMerkleTree(3);
     stateBoundedMerkleTree = stateBoundedMerkleTree.update(0n, Static.alignedValue);
     const root = stateBoundedMerkleTree.rehash().root();
@@ -229,7 +229,7 @@ describe('Ledger API - StateBoundedMerkleTree', () => {
     const pathExplicit = tree.findPathForLeaf(Static.alignedValue, undefined, undefined, false);
 
     expect(pathDefault).toBeDefined();
-    expect(pathExplicit).toBeDefined();
+    expect(pathExplicit).toEqual(pathDefault);
   });
 
   /**
