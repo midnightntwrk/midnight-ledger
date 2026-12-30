@@ -26,7 +26,6 @@ import {
   Intent,
   type IntentHash,
   type Nonce,
-  type Op,
   type PreBinding,
   type Proof,
   type PreProof,
@@ -46,14 +45,12 @@ import {
   signData,
   type SigningKey,
   type SignatureVerifyingKey,
-  type TokenType,
   Transaction,
   UnshieldedOffer,
   ZswapOffer,
   ZswapOutput,
   ZswapSecretKeys
 } from '@midnightntwrk/ledger';
-import crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
@@ -87,16 +84,9 @@ export type UnshieldedTokenType = { tag: 'unshielded'; raw: RawTokenType };
 export class Random {
   static hex = (len: number) => generateHex(len);
 
-  static bigInt = () => {
-    return (
-      BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER)) *
-      BigInt(Math.floor(Math.random() * Number.MAX_SAFE_INTEGER))
-    );
-  };
+  static bigInt = () => BigInt(`0x${Random.hex(26)}`);
 
   static nonce = (): Nonce => Random.hex(64);
-
-  static parentBlockHash = () => Random.hex(64);
 
   static contractAddress = (): ContractAddress => sampleContractAddress();
 
@@ -111,11 +101,6 @@ export class Random {
   static signatureVerifyingKeyNew = () => signatureVerifyingKey(sampleSigningKey());
 
   static signature = () => new SignatureEnabled(signData(sampleSigningKey(), new Uint8Array(32)));
-
-  static tokenType = (tag: 'shielded' | 'unshielded' = 'shielded'): TokenType => ({
-    tag,
-    raw: Random.hex(64)
-  });
 
   static generate32Bytes = (): Buffer => {
     const bytes = new Uint8Array(32);
@@ -198,16 +183,6 @@ export class Static {
     ]
   };
 
-  static alignedValueBytes: AlignedValue = {
-    value: [new Uint8Array(64 * ONE_KB).fill(255)],
-    alignment: [
-      {
-        tag: 'atom',
-        value: { tag: 'bytes', length: 256 * ONE_KB }
-      }
-    ]
-  };
-
   static alignedValueCompress: AlignedValue = {
     value: [new Uint8Array([1, 2])],
     alignment: [
@@ -241,34 +216,8 @@ export class Static {
     );
   };
 
-  static unprovenOfferFromOutputWithoutSegment = (
-    tokenType: ShieldedTokenType = shieldedToken() as ShieldedTokenType,
-    value: bigint = Static.bigInt(),
-    targetCpk: string = Static.coinPublicKey(),
-    targetEpk: string = Static.encryptionPublicKey()
-  ) => {
-    return ZswapOffer.fromOutput(
-      ZswapOutput.new(
-        {
-          type: tokenType.raw,
-          nonce: Static.nonce(),
-          value
-        },
-        undefined,
-        targetCpk,
-        targetEpk
-      ),
-      tokenType.raw,
-      value
-    );
-  };
-
   static unprovenTransactionGuaranteed = () => {
     return Transaction.fromParts('local-test', Static.unprovenOfferFromOutput());
-  };
-
-  static unprovenTransactionGuaranteedAndFallible = () => {
-    return Transaction.fromParts('local-test', Static.unprovenOfferFromOutput(), Static.unprovenOfferFromOutput(1));
   };
 
   static unprovenTransactionGuaranteedAndFallibleAndContractCalls = (): Transaction<
@@ -286,34 +235,6 @@ export class Static {
     const unprovenOfferFallible = Static.unprovenOfferFromOutput(1);
     return Transaction.fromParts('local-test', unprovenOfferGuaranteed, unprovenOfferFallible, intent);
   };
-
-  static operationsArray: Op<null>[] = [
-    { noop: { n: 1 } },
-    'lt',
-    'eq',
-    'type',
-    'size',
-    'new',
-    'and',
-    'or',
-    'neg',
-    'log',
-    'root',
-    'pop',
-    { popeq: { cached: true, result: null } },
-    { addi: { immediate: 42 } },
-    { subi: { immediate: -1 } },
-    { branch: { skip: 5 } },
-    { jmp: { skip: 10 } },
-    'add',
-    'sub',
-    { concat: { cached: true, n: 3 } },
-    'member',
-    { dup: { n: 2 } },
-    { swap: { n: 1 } },
-    { ins: { cached: true, n: 5 } },
-    'ckpt'
-  ];
 
   static trimTrailingZeros(value: Uint8Array): Uint8Array {
     let end = value.length;

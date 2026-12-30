@@ -447,9 +447,6 @@ export class TestState {
     while (dust !== undefined) {
       dust += lastDust;
       lastDust = dust;
-      console.log(
-        `balancing ${dust} Dust atomic units / wallet balance: ${this.dust.walletBalance(this.time)} Dust atomic units`
-      );
 
       const spends = [];
 
@@ -478,7 +475,6 @@ export class TestState {
 
         const vFee = value < dust ? value : dust;
 
-        console.log(`adding utxo of ${vFee} Dust atomic units`);
         dust = dust - value < 0n ? 0n : dust - value; // dust.saturating_sub(value)
         const [newDust, spend] = this.dust.spend(this.dustKey.secretKey, qdo, vFee, this.time);
         this.dust = newDust;

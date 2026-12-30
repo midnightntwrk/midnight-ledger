@@ -19,19 +19,15 @@ import {
   type Transaction,
   type NoBinding
 } from '@midnightntwrk/ledger';
-import { prove } from '@/proof-provider';
 import { type ShieldedTokenType, Static } from '@/test-objects';
-import '@/setup-proving';
 import { assertSerializationSuccess } from '@/test-utils';
 import { ProofMarker } from '@/test/utils/Markers';
 
-describe.concurrent('Ledger API - ProofErasedOffer [@slow][@proving]', () => {
+describe('Ledger API - ProofErasedOffer', () => {
   let proofErasedTransaction: Transaction<SignatureEnabled, NoProof, NoBinding>;
 
-  beforeAll(async () => {
-    const unprovenTransaction = Static.unprovenTransactionGuaranteedAndFallibleAndContractCalls();
-    const transaction = await prove(unprovenTransaction);
-    proofErasedTransaction = transaction.eraseProofs();
+  beforeAll(() => {
+    proofErasedTransaction = Static.unprovenTransactionGuaranteedAndFallibleAndContractCalls().eraseProofs();
   });
 
   /**
@@ -41,7 +37,7 @@ describe.concurrent('Ledger API - ProofErasedOffer [@slow][@proving]', () => {
    * @when Merging guaranteed offer with fallible offer
    * @then Should produce merged offer with combined outputs and summed deltas
    */
-  test('should merge proof-erased offers correctly', async () => {
+  test('should merge proof-erased offers correctly', () => {
     const proofErasedOfferGuaranteed = proofErasedTransaction.guaranteedOffer;
     const proofErasedOfferFallible = proofErasedTransaction.fallibleOffer!.get(1);
     const merged = proofErasedOfferGuaranteed?.merge(proofErasedOfferFallible!);
@@ -62,7 +58,7 @@ describe.concurrent('Ledger API - ProofErasedOffer [@slow][@proving]', () => {
    * @when Merging in both directions (A.merge(B) and B.merge(A))
    * @then Should produce identical results regardless of merge order
    */
-  test('should have symmetric merge operation', async () => {
+  test('should have symmetric merge operation', () => {
     const proofErasedOfferGuaranteed = proofErasedTransaction.guaranteedOffer;
     const proofErasedOfferFallible = proofErasedTransaction.fallibleOffer!.get(1);
     const merged = proofErasedOfferGuaranteed?.merge(proofErasedOfferFallible!);
@@ -81,7 +77,7 @@ describe.concurrent('Ledger API - ProofErasedOffer [@slow][@proving]', () => {
    * @when Attempting to merge offer with itself
    * @then Should throw error about non-disjoint coin sets
    */
-  test('should not allow merging offer with itself', async () => {
+  test('should not allow merging offer with itself', () => {
     const proofErasedOfferGuaranteed = proofErasedTransaction.guaranteedOffer;
     expect(() => proofErasedOfferGuaranteed?.merge(proofErasedOfferGuaranteed!)).toThrow(
       'attempted to merge non-disjoint coin sets'
@@ -95,7 +91,7 @@ describe.concurrent('Ledger API - ProofErasedOffer [@slow][@proving]', () => {
    * @when Serializing and deserializing the offer
    * @then Should maintain object integrity and string representation
    */
-  test('should serialize and deserialize proof-erased offers correctly', async () => {
+  test('should serialize and deserialize proof-erased offers correctly', () => {
     const proofErasedOfferGuaranteed = proofErasedTransaction.guaranteedOffer;
 
     expect(proofErasedOfferGuaranteed).toBeDefined();

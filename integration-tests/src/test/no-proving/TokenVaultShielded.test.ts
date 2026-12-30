@@ -287,8 +287,6 @@ describe('Ledger API - TokenVault Shielded', () => {
    * @then Should store the coin in shieldedVault and set hasShieldedTokens=true
    */
   test('should deposit shielded tokens into empty vault', () => {
-    console.log(':: Shielded Token Vault Test - First Deposit');
-
     const state = TestState.new();
     const REWARDS_AMOUNT = 5_000_000_000n;
     const token: ShieldedTokenType = Static.defaultShieldedTokenType();
@@ -306,8 +304,6 @@ describe('Ledger API - TokenVault Shielded', () => {
     const ops = setupOperations();
     const addr = deployContract(state, ownerPk, ops);
     const encodedAddr = encodeContractAddress(addr);
-
-    console.log('   Contract deployed');
 
     // Create shielded coin to deposit
     const DEPOSIT_AMOUNT = 1_000_000n;
@@ -397,8 +393,6 @@ describe('Ledger API - TokenVault Shielded', () => {
     const balanced = state.balanceTx(tx.eraseProofs());
     state.assertApply(balanced, balancedStrictness);
 
-    console.log(`   Deposited ${DEPOSIT_AMOUNT} tokens`);
-
     // Verify hasShieldedTokens is now true
     const contract = state.ledger.index(addr)!;
     const stateArray = contract.data.state.asArray()!;
@@ -409,8 +403,6 @@ describe('Ledger API - TokenVault Shielded', () => {
     const vaultCell = stateArray[STATE_IDX_SHIELDED_VAULT].asCell();
     expect(vaultCell.value[0]).toBeDefined();
     expect(vaultCell.value[0].length).toBeGreaterThan(0);
-
-    console.log('   First deposit complete - vault has tokens');
   });
 
   /**
@@ -421,8 +413,6 @@ describe('Ledger API - TokenVault Shielded', () => {
    * @then Should merge with existing coin and update vault
    */
   test('should merge shielded deposit with existing vault', () => {
-    console.log(':: Shielded Token Vault Test - Merge Deposit');
-
     const state = TestState.new();
     const REWARDS_AMOUNT = 5_000_000_000n;
     const token: ShieldedTokenType = Static.defaultShieldedTokenType();
@@ -523,8 +513,6 @@ describe('Ledger API - TokenVault Shielded', () => {
     tx.wellFormed(state.ledger, unbalancedStrictness, state.time);
     let balanced = state.balanceTx(tx.eraseProofs());
     state.assertApply(balanced, balancedStrictness);
-
-    console.log(`   First deposit: ${FIRST_DEPOSIT} tokens`);
 
     // ========== Second Deposit with Merge ==========
     const SECOND_DEPOSIT = 500_000n;
@@ -700,17 +688,12 @@ describe('Ledger API - TokenVault Shielded', () => {
     balanced = state.balanceTx(tx.eraseProofs());
     state.assertApply(balanced, balancedStrictness);
 
-    console.log(`   Second deposit (merge): ${SECOND_DEPOSIT} tokens`);
-    console.log(`   Total in vault: ${FIRST_DEPOSIT + SECOND_DEPOSIT} tokens`);
-
     // Verify vault has merged coin with combined value
     const finalContract = state.ledger.index(addr)!;
     const finalStateArray = finalContract.data.state.asArray()!;
     const finalVaultCell = finalStateArray[STATE_IDX_SHIELDED_VAULT].asCell();
     const finalValue = valueToBigInt([finalVaultCell.value[2]]);
     expect(finalValue).toBe(FIRST_DEPOSIT + SECOND_DEPOSIT);
-
-    console.log('   Merge deposit complete');
   });
 
   /**
@@ -721,8 +704,6 @@ describe('Ledger API - TokenVault Shielded', () => {
    * @then Should split the vault coin: user receives withdrawn amount, change stays in vault
    */
   test('should withdraw shielded tokens partially', () => {
-    console.log(':: Shielded Token Vault Test - Partial Withdrawal');
-
     const state = TestState.new();
     const REWARDS_AMOUNT = 5_000_000_000n;
     const token: ShieldedTokenType = Static.defaultShieldedTokenType();
@@ -823,8 +804,6 @@ describe('Ledger API - TokenVault Shielded', () => {
     tx.wellFormed(state.ledger, unbalancedStrictness, state.time);
     let balanced = state.balanceTx(tx.eraseProofs());
     state.assertApply(balanced, balancedStrictness);
-
-    console.log(`   Deposited ${DEPOSIT_AMOUNT} tokens into vault`);
 
     // ========== Partial Withdrawal ==========
     const WITHDRAW_AMOUNT = 300_000n;
@@ -1020,9 +999,6 @@ describe('Ledger API - TokenVault Shielded', () => {
     balanced = state.balanceTx(tx.eraseProofs());
     state.assertApply(balanced, balancedStrictness);
 
-    console.log(`   Withdrew ${WITHDRAW_AMOUNT} tokens`);
-    console.log(`   Change remaining in vault: ${CHANGE_AMOUNT} tokens`);
-
     // Verify vault has change coin
     const finalContract = state.ledger.index(addr)!;
     const finalStateArray = finalContract.data.state.asArray()!;
@@ -1033,7 +1009,5 @@ describe('Ledger API - TokenVault Shielded', () => {
     // Verify hasShieldedTokens is still true (since there's change)
     const finalHasTokens = finalStateArray[STATE_IDX_HAS_SHIELDED_TOKENS].asCell();
     expect(finalHasTokens.value[0]).toEqual(ONE_VALUE);
-
-    console.log('   Partial withdrawal complete');
   });
 });

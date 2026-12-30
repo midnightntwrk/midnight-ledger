@@ -137,7 +137,7 @@ describe('Ledger API - ZSwapChainState', () => {
     const contractAddress = Static.contractAddress();
 
     // Apply transaction to populate state with data
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
     const [stateAfter, _] = state.tryApply(proofErasedTransaction.guaranteedOffer!);
 
     // Filter the state for the specific contract address

@@ -34,9 +34,9 @@ describe.concurrent('Ledger API - Intent [@slow][@proving]', () => {
 
     const transaction = await prove(unprovenTransaction);
 
-    transaction.intents?.forEach((txIntent) => {
-      const noProof = txIntent.eraseProofs();
-      expect(noProof.toString()).toEqual(txIntent.toString());
-    });
+    const provenIntent = transaction.intents!.get(1)!;
+
+    expect(provenIntent.actions).toHaveLength(1);
+    expect(provenIntent.eraseProofs().toString()).toEqual(provenIntent.toString());
   });
 });

@@ -26,8 +26,9 @@ import {
   ZswapOutput,
   ZswapSecretKeys
 } from '@midnightntwrk/ledger';
+import { unbalancedStrictness } from '@/test/utils/contracts';
 import { TestState } from '@/test/utils/TestState';
-import { LOCAL_TEST_NETWORK_ID, type ShieldedTokenType, Static } from '@/test-objects';
+import { LOCAL_TEST_NETWORK_ID, Random, type ShieldedTokenType, Static } from '@/test-objects';
 import { assertSerializationSuccess } from '@/test-utils';
 
 describe('Wallet Control - Finer ZswapLocalState control', () => {
@@ -62,7 +63,7 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
     return result;
   }
 
-  test('replayRawEvents drops every event after the first when given concatenated bytes', () => {
+  test('replayRawEvents applies every event in concatenated bytes', () => {
     const sk = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
     const ledger = new LedgerState(LOCAL_TEST_NETWORK_ID, new ZswapChainState());
     const strictness = new WellFormedStrictness();
@@ -416,14 +417,14 @@ describe('Wallet Control - Finer ZswapLocalState control', () => {
   });
 
   test('Event.source - all events from the same transaction share transactionHash', () => {
-    const { events } = setupWithCoin();
+    const state = TestState.new();
+    const offer = Random.unprovenOfferFromOutput().merge(Random.unprovenOfferFromOutput());
+    const tx = Transaction.fromParts(LOCAL_TEST_NETWORK_ID, offer);
 
-    if (events.length > 1) {
-      const { transactionHash } = events[0].source;
-      events.forEach((event) => {
-        expect(event.source.transactionHash).toEqual(transactionHash);
-      });
-    }
+    const { events } = state.apply(tx, unbalancedStrictness());
+
+    expect(events).toHaveLength(2);
+    expect(events[1].source.transactionHash).toEqual(events[0].source.transactionHash);
   });
 
   test('Event.content - exposes a tagged union (zswapInput / zswapOutput / etc.)', () => {

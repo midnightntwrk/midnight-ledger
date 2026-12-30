@@ -497,6 +497,40 @@ describe('Ledger API - LedgerState', () => {
   });
 
   /**
+   * Test ledger state remains unchanged when transaction application fails.
+   *
+   * @given A transaction with faerie-gold attempt
+   * @when Applying transaction to ledger state
+   * @then Should fail with faerie-gold error and leave ledger state unchanged
+   */
+  test('should leave ledger state unchanged when apply fails with faerie-gold', () => {
+    const unprovenTransaction = Transaction.fromParts(
+      LOCAL_TEST_NETWORK_ID,
+      Static.unprovenOfferFromOutput(),
+      Static.unprovenOfferFromOutput(1)
+    );
+    const proofErasedTransaction = unprovenTransaction.eraseProofs();
+    const zswapChainState = new ZswapChainState();
+    const ledgerState = new LedgerState(LOCAL_TEST_NETWORK_ID, zswapChainState);
+    const transactionContext = new TransactionContext(ledgerState, {
+      secondsSinceEpoch: Static.blockTime(new Date()),
+      secondsSinceEpochErr: 1_000_000,
+      parentBlockHash: Static.parentBlockHash(),
+      lastBlockTime: Static.blockTime(new Date()) - 6n
+    });
+
+    const strictness = new WellFormedStrictness();
+    strictness.enforceBalancing = false;
+    const verifiedTransaction = proofErasedTransaction.wellFormed(ledgerState, strictness, new Date(0));
+    const [ledgerStateAfter, transactionResult] = ledgerState.apply(verifiedTransaction, transactionContext);
+
+    expect(transactionResult.type).toEqual('failure');
+    expect(transactionResult.error).toMatch(/faerie-gold attempt with commitment Commitment\(.*\)/);
+    expect(ledgerStateAfter.toString()).toEqual(ledgerState.toString());
+    assertSerializationSuccess(ledgerStateAfter);
+  });
+
+  /**
    * Test unclaimed block rewards functionality.
    *
    * @given A blank LedgerState

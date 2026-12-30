@@ -18,6 +18,7 @@ import {
   ContractState,
   CostModel,
   type EncodedStateValue,
+  type GatherResult,
   type LogEventType,
   type Op,
   signatureVerifyingKey,
@@ -50,20 +51,23 @@ describe('Ledger API - ContractState', () => {
   });
 
   /**
-   * Test query functionality.
-   *
-   * @given A ContractState and a initial cost model
-   * @when Querying with a noop operation
-   * @then Should return gather result with expected properties
+   * @given A blank ContractState
+   * @when Querying it with a program that reads nothing
+   * @then Should return the unchanged state and no results
    */
-  test.fails('should pass query operation', () => {
+  test.each<[string, Op<null>[]]>([
+    ['a noop', [{ noop: { n: 15 } }]],
+    ['an empty program', []]
+  ])('should return the same state and no results when queried with %s', (_, program) => {
     const contractState = new ContractState();
-    const gatherResult = contractState.query([{ noop: { n: 15 } }], CostModel.initialCostModel());
 
-    expect(gatherResult).toHaveLength(1);
-    expect(gatherResult.at(0)?.toString()).toEqual(contractState.toString());
-    expect(gatherResult.at(0)?.tag).toBeUndefined();
-    expect(gatherResult.at(0)?.content).toBeUndefined();
+    const [stateAfter, results] = contractState.query(program, CostModel.initialCostModel()) as unknown as [
+      ContractState,
+      GatherResult[]
+    ];
+
+    expect(stateAfter.serialize()).toEqual(contractState.serialize());
+    expect(results).toEqual([]);
   });
 
   /**
@@ -139,20 +143,6 @@ describe('Ledger API - ContractState', () => {
     expect(operation2?.verifierKey).toEqual(contractOperation2.verifierKey);
     expect(contractState.operations().sort()).toEqual([OPERATION_NAME_1, OPERATION_NAME_2].sort());
     assertSerializationSuccess(contractState);
-  });
-
-  /**
-   * Test query with empty array.
-   *
-   * @given A ContractState and a initial cost model
-   * @when Querying with an empty array
-   * @then Should return gather result with one element
-   */
-  test.fails('should handle query with empty array', () => {
-    const contractState = new ContractState();
-    const gatherResult = contractState.query([], CostModel.initialCostModel());
-
-    expect(gatherResult).toHaveLength(1);
   });
 
   /**

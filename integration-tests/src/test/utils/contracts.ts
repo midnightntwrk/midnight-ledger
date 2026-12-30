@@ -34,11 +34,12 @@ import {
   signData,
   type SigningKey,
   type SingleUpdate,
+  StateValue,
   Transaction,
   type TransactionResult,
   WellFormedStrictness
 } from '@midnightntwrk/ledger';
-import { LOCAL_TEST_NETWORK_ID } from '@/test-objects';
+import { LOCAL_TEST_NETWORK_ID, ONE_KB } from '@/test-objects';
 import { plus1Hour, testIntents } from '@/test-utils';
 import { type TestState } from '@/test/utils/TestState';
 
@@ -48,6 +49,18 @@ export const unbalancedStrictness = (): WellFormedStrictness => {
   const strictness = new WellFormedStrictness();
   strictness.enforceBalancing = false;
   return strictness;
+};
+
+export const largeDeploy = (): ContractDeploy => {
+  const cells = Array.from({ length: 12 }, (_, i) =>
+    StateValue.newCell({
+      value: [new Uint8Array(100 * ONE_KB).fill(i + 1)],
+      alignment: [{ tag: 'atom', value: { tag: 'bytes', length: 100 * ONE_KB } }]
+    })
+  );
+  const contract = new ContractState();
+  contract.data = new ChargedState(cells.reduce((array, cell) => array.arrayPush(cell), StateValue.newArray()));
+  return new ContractDeploy(contract);
 };
 
 export const deployOperation = (

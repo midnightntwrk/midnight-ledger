@@ -23,7 +23,6 @@ describe.concurrent('Ledger API - ZSwapChainStateX [@slow][@proving]', () => {
     const transaction = await prove(unprovenTransaction);
     const state = new ZswapChainState();
 
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
     const [stateAfter, _] = state.tryApply(transaction.guaranteedOffer!);
 
     expect(stateAfter.toString()).not.toEqual(state.toString());

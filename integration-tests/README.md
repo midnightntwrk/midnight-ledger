@@ -3,7 +3,7 @@
 
 `integration-tests` module contains Ledger API integration tests.
 Tests are written in Typescript and use [Vitest](https://vitest.dev/) framework.
-They are testing the Ledger/ZSwap WASM libraries generated in other modules of this project.
+They test the ledger and ZKIR WASM packages built from the other modules of this project.
 
 ## Requirements
 
@@ -11,21 +11,18 @@ Besides Nodejs 22+ and Yarn, which are automatically provided by nix dev shell, 
 
 ### Proof server
 
-Tests use a Proof Server (binary or docker image). By default tests use the Proof Server located at `result/bin/midnight-proof-server`, which is provided by nix (run `nix build`).
+Proving tests start the proof server at `result/bin/midnight-proof-server`. `yarn test:wasm` proves with the
+`zkir-v4` WASM package instead.
 
-Env vars affecting proof server:
+### Compiled libraries
 
-- `MN_PROOF_SERVER_DOCKER` - use docker image defined in `proof-server.yml` of proof server instead of binary
-
-### Compiled `ledger` and `zswap` libraries
-
-Build the `@midnightntwrk/ledger`, `@midnightntwrk/zswap` libraries using Nix (_from the project root_):
+Build the proof server and the WASM packages using Nix (_from the project root_):
 
 ```console
-$ nix build
+$ nix build .#integration-test-deps
 ```
 
-As a result `result/lib/node_modules/@midnightntwrk` directory contains built library that is tested by this module.
+The tests link to the packages in `result/lib/node_modules/@midnightntwrk`.
 
 ## Run tests
 
@@ -35,6 +32,15 @@ $ yarn clean && yarn install && yarn build && yarn test
 ```
 
 or you can use the `./run_it.sh` script in the project root directory.
+
+The ZKIR tests read the proving keys from `MIDNIGHT_PP`, which `nix develop` sets.
+
+Random test data comes from a seed that is logged for each file in `logs/tests.log`. To replay a failure, run the
+file again with that seed:
+
+```console
+$ MN_TEST_SEED=<seed> yarn vitest run <file>
+```
 
 ## Run tests and generate coverage report
 

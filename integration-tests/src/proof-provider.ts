@@ -25,7 +25,6 @@ import {
   createCheckPayload,
   parseCheckResult
 } from '@midnightntwrk/ledger';
-import { Cache } from 'cache-ts';
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'net';
 import axiosRetry from 'axios-retry';
@@ -36,7 +35,6 @@ import { Worker } from 'worker_threads';
 import { useWasmProving } from './config';
 import { isTestCircuit, TestResource } from './test-objects';
 
-export const cache = new Cache<string, Transaction<SignatureEnabled, Proof, PreBinding>>(256);
 const PROOF_SERVER_HOST = '127.0.0.1';
 let proofServerUrl: string = 'not started';
 
@@ -69,9 +67,7 @@ export const startProofServerBinary = async (
   expectedStartupMessage: string = 'starting service'
 ): Promise<void> => {
   if (proofServerUrl !== 'not started') {
-    return new Promise((resolve, _reject) => {
-      resolve();
-    });
+    return undefined;
   }
   const proofServerExec = path.resolve(serverBinPath);
   if (!fs.existsSync(proofServerExec)) {
@@ -237,9 +233,9 @@ const serverProver: ProvingProvider = {
   lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => TestResource.circuitAt(keyLocation)
 };
 
-const callProverWorker = (op: 'check' | 'prove', args: any[]): Promise<any> => {
+const callProverWorker = <T>(op: 'check' | 'prove', args: unknown[]): Promise<T> => {
   return new Promise((resolve, reject) => {
-    const worker = new Worker('./dist/src/proof-worker.js', { workerData: [op, __filename, args] });
+    const worker = new Worker('./dist/src/proof-worker.js', { workerData: [op, args] });
     worker.on('message', resolve);
     worker.on('error', reject);
     worker.on('exit', (code: number) => {
@@ -260,10 +256,14 @@ const wasmProverWorker = {
     overwriteBindingInput?: bigint
   ): Promise<Uint8Array> => {
     const t0 = Date.now();
-    console.log('started individual proof');
-    const result = await callProverWorker('prove', [serializedPreimage, keyLocation, overwriteBindingInput]);
+    logger.info('started individual proof');
+    const result = await callProverWorker<Uint8Array>('prove', [
+      serializedPreimage,
+      keyLocation,
+      overwriteBindingInput
+    ]);
     const tn = Date.now();
-    console.log(`finished individual proof in ${(tn - t0) / 1000}s`);
+    logger.info(`finished individual proof in ${(tn - t0) / 1000}s`);
     return result;
   },
   lookupKey: async (keyLocation: string): Promise<ProvingKeyMaterial | undefined> => TestResource.circuitAt(keyLocation)

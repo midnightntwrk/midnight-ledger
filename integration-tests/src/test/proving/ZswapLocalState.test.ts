@@ -151,7 +151,6 @@ describe.concurrent('Ledger API - ZswapLocalStateX [@slow][@proving]', () => {
 
     const transactionContext = new TransactionContext(ledgerState, Static.blockContext(new Date(0)));
     const res = ledgerState.apply(verifiedTransaction, transactionContext)[1];
-    console.log(res.toString());
     expect(res.type).toEqual('success');
     const { events } = res;
     const localStateAfter = localState.replayEvents(secretKeys, events);
@@ -186,7 +185,6 @@ describe.concurrent('Ledger API - ZswapLocalStateX [@slow][@proving]', () => {
 
     const transactionContext = new TransactionContext(ledgerState, Static.blockContext(new Date(0)));
     const res = ledgerState.apply(verifiedTransaction, transactionContext)[1];
-    console.log(res.toString());
     expect(res.type).toEqual('success');
     const { events } = res;
     const withChanges = localState.replayEventsWithChanges(secretKeys, events);

@@ -17,15 +17,12 @@ import { keyMaterialProvider } from './test-objects.js';
 
 export const wasmProver = provingProvider(keyMaterialProvider);
 
-const [op, fname, args]: ['check' | 'prove', string, any[]] = workerData;
-// we handle polymorphic data here
-// @ts-nocheck
+const [op, args]: ['check' | 'prove', [Uint8Array, string, bigint?]] = workerData;
 if (op === 'check') {
-  const [a, b] = args;
-  const result = await wasmProver.check(a, b);
+  const [preimage, keyLocation] = args;
+  const result = await wasmProver.check(preimage, keyLocation);
   parentPort!.postMessage(result);
 } else {
-  const [a, b, c] = args;
-  const result = await wasmProver.prove(a, b, c);
+  const result = await wasmProver.prove(...args);
   parentPort!.postMessage(result);
 }

@@ -25,45 +25,46 @@ import { Random } from '@/test-objects';
 
 describe('Ledger API - EncryptionSecretKey', () => {
   /**
-   * Test serialization and deserialization.
-   *
-   * @given An encryption secret key from seed
-   * @when Serializing
-   * @then Should have successful deserialization
+   * @given An encryption secret key
+   * @when Serializing and deserializing it
+   * @then Should yield the same key
    */
   test('should serialize and deserialize correctly', () => {
-    const secretKeys = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
-    const { encryptionSecretKey } = secretKeys;
+    const { encryptionSecretKey } = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
     const serialized = encryptionSecretKey.yesIKnowTheSecurityImplicationsOfThis_serialize();
+    const deserialized = EncryptionSecretKey.deserialize(serialized);
 
-    expect(() => EncryptionSecretKey.deserialize(serialized)).not.toThrow();
+    expect(deserialized.yesIKnowTheSecurityImplicationsOfThis_serialize()).toEqual(serialized);
   });
 
   /**
-   * Test offer testing functionality.
-   *
-   * @given An encryption secret key and a ZswapOffer
-   * @when Testing the offer against the secret key
-   * @then Should return boolean result (typically false for random keys/offer)
+   * @given A truncated serialized encryption secret key
+   * @when Deserializing it
+   * @then Should throw
    */
-  test('should return boolean when testing offer', () => {
-    const secretKeys = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
-    const { encryptionSecretKey } = secretKeys;
-    const unprovenOffer = ZswapOffer.fromOutput(
-      ZswapOutput.new(
-        createShieldedCoinInfo(Random.shieldedTokenType().raw, 10_000n),
-        0,
-        sampleCoinPublicKey(),
-        sampleEncryptionPublicKey()
-      ),
-      Random.shieldedTokenType().raw,
-      10_000n
+  test('should fail to deserialize a truncated key', () => {
+    const { encryptionSecretKey } = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
+    const serialized = encryptionSecretKey.yesIKnowTheSecurityImplicationsOfThis_serialize();
+
+    expect(() => EncryptionSecretKey.deserialize(serialized.slice(0, 10))).toThrow(
+      'Unable to deserialize EncryptionSecretKey'
     );
+  });
 
-    const result = encryptionSecretKey.test(unprovenOffer);
+  /**
+   * @given An offer with an output encrypted to one recipient
+   * @when Testing it with the recipient's key and with another key
+   * @then Should be recognised by the recipient only
+   */
+  test('should recognise only offers encrypted to it', () => {
+    const recipient = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
+    const stranger = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(2));
+    const coin = createShieldedCoinInfo(Random.shieldedTokenType().raw, 10_000n);
+    const output = ZswapOutput.new(coin, 0, recipient.coinPublicKey, recipient.encryptionPublicKey);
+    const offer = ZswapOffer.fromOutput(output, coin.type, coin.value);
 
-    expect(typeof result).toBe('boolean');
-    expect(result).toBe(false);
+    expect(recipient.encryptionSecretKey.test(offer)).toBe(true);
+    expect(stranger.encryptionSecretKey.test(offer)).toBe(false);
   });
 
   /**

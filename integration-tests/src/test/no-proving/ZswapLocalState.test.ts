@@ -56,64 +56,6 @@ describe('Ledger API - ZswapLocalState', () => {
     expect(deserialized.toString()).toEqual(localState.toString());
   });
 
-  // it.each([['success'], ['partialSuccess']])('applyProofErasedTx - success - should apply tx - %s)', (res) => {
-  //  const localState = new ZswapLocalState();
-  //  const secretKeys = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
-  //  const coinInfo = Static.shieldedCoinInfo(10n);
-  //  const qualifiedCoinInfo = getQualifiedShieldedCoinInfo(coinInfo);
-  //  const unprovenOffer = ZswapOffer.fromOutput(
-  //    ZswapOutput.new(coinInfo, 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey),
-  //    coinInfo.type,
-  //    coinInfo.value
-  //  );
-  //  const unprovenTransaction = Transaction.fromParts(LOCAL_TEST_NETWORK_ID, unprovenOffer);
-  //  const proofErasedTransaction = unprovenTransaction.eraseProofs();
-  //  const appliedTxLocalState = localState.applyTx(secretKeys, proofErasedTransaction, {
-  //    type: res as 'success' | 'partialSuccess' | 'failure',
-  //    successfulSegments:
-  //      res === 'partialSuccess'
-  //        ? new Map([
-  //            [0, true],
-  //            [1, false]
-  //          ])
-  //        : undefined
-  //  });
-
-  //  expect(appliedTxLocalState.pendingSpends.size).toEqual(0);
-  //  expect(appliedTxLocalState.pendingOutputs.size).toEqual(0);
-  //  expect(appliedTxLocalState.firstFree).toEqual(1n);
-  //  expect(appliedTxLocalState.coins.size).toEqual(1);
-  //  expect(appliedTxLocalState.coins.values().next().value).toEqual(qualifiedCoinInfo);
-  //  assertSerializationSuccess(appliedTxLocalState);
-  // });
-
-  /// **
-  // * Test application of failed transaction.
-  // *
-  // * @given A ZswapLocalState with a transaction marked as failed
-  // * @when Applying the transaction with 'failure' status
-  // * @then Should maintain empty state with no coins or pending items
-  // */
-  // test('should fail to apply transaction on failure status', () => {
-  //  const localState = new ZswapLocalState();
-  //  const coinInfo = Static.shieldedCoinInfo(10n);
-  //  const secretKeys = ZswapSecretKeys.fromSeed(new Uint8Array(32).fill(1));
-  //  const unprovenOffer = ZswapOffer.fromOutput(
-  //    ZswapOutput.new(coinInfo, 0, secretKeys.coinPublicKey, secretKeys.encryptionPublicKey),
-  //    coinInfo.type,
-  //    coinInfo.value
-  //  );
-  //  const unprovenTransaction = Transaction.fromParts(LOCAL_TEST_NETWORK_ID, unprovenOffer);
-  //  const proofErasedTransaction = unprovenTransaction.eraseProofs();
-  //  const appliedTxLocalState = localState.applyTx(secretKeys, proofErasedTransaction, { type: 'failure' });
-
-  //  expect(appliedTxLocalState.pendingSpends.size).toEqual(0);
-  //  expect(appliedTxLocalState.pendingOutputs.size).toEqual(0);
-  //  expect(appliedTxLocalState.firstFree).toEqual(0n);
-  //  expect(appliedTxLocalState.coins.size).toEqual(0);
-  //  assertSerializationSuccess(appliedTxLocalState);
-  // });
-
   /**
    * Test spending coins from local state.
    *
