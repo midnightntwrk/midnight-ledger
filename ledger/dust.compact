@@ -172,7 +172,7 @@ circuit updated_value(dust: DustOutput, gen: DustGenerationInfo, spend_ctime: Ui
           0
     ) * rate + dust.initial_value) as Uint<128>;
     const value_phase_12 = value_phase_1_unchecked < vfull ? value_phase_1_unchecked : vfull;
-    const tstart_phase_3 = gen.dtime;
+    const tstart_phase_3 = gen.dtime < dust.ctime ? dust.ctime : gen.dtime;
     const tend_phase_3 = spend_ctime;
     const value_phase_3 = (value_phase_12 - (
           tstart_phase_3 <= tend_phase_3 ?

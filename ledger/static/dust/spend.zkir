@@ -2890,116 +2890,130 @@
     {
       "op": "less_than",
       "output": "%t.389",
+      "a": "%gen.10",
+      "b": "%dust.4",
+      "bits": 64
+    },
+    {
+      "op": "cond_select",
+      "output": "%tstart_phase_3.390",
+      "bit": "%t.389",
+      "a": "%dust.4",
+      "b": "%gen.10"
+    },
+    {
+      "op": "less_than",
+      "output": "%t.391",
       "a": "%spend_ctime.370",
-      "b": "%gen.10",
+      "b": "%tstart_phase_3.390",
       "bits": 64
     },
     {
       "op": "neg",
-      "output": "%neg.390",
-      "a": "%gen.10"
+      "output": "%neg.392",
+      "a": "%tstart_phase_3.390"
     },
     {
       "op": "add",
-      "output": "%t.391",
+      "output": "%t.393",
       "a": "%spend_ctime.370",
-      "b": "%neg.390"
+      "b": "%neg.392"
     },
     {
       "op": "cond_select",
-      "output": "%t.392",
-      "bit": "%t.389",
+      "output": "%t.394",
+      "bit": "%t.391",
       "a": "0x00",
-      "b": "%t.391"
+      "b": "%t.393"
     },
     {
       "op": "mul",
-      "output": "%t.393",
-      "a": "%t.392",
+      "output": "%t.395",
+      "a": "%t.394",
       "b": "%rate.377"
     },
     {
       "op": "less_than",
-      "output": "%t.394",
+      "output": "%t.396",
       "a": "%value_phase_12.388",
-      "b": "%t.393",
+      "b": "%t.395",
       "bits": 192
     },
     {
       "op": "cond_select",
-      "output": "%t.395",
-      "bit": "%t.394",
+      "output": "%t.397",
+      "bit": "%t.396",
       "a": "0x00",
       "b": "0x01"
     },
     {
       "op": "assert",
-      "cond": "%t.395"
+      "cond": "%t.397"
     },
     {
       "op": "neg",
-      "output": "%neg.396",
-      "a": "%t.393"
+      "output": "%neg.398",
+      "a": "%t.395"
     },
     {
       "op": "add",
-      "output": "%value_phase_3.397",
+      "output": "%value_phase_3.399",
       "a": "%value_phase_12.388",
-      "b": "%neg.396"
+      "b": "%neg.398"
     },
     {
       "op": "less_than",
-      "output": "%t.398",
-      "a": "%value_phase_3.397",
+      "output": "%t.400",
+      "a": "%value_phase_3.399",
       "b": "%_spend.366",
       "bits": 128
     },
     {
       "op": "cond_select",
-      "output": "%t.399",
-      "bit": "%t.398",
+      "output": "%t.401",
+      "bit": "%t.400",
       "a": "0x00",
       "b": "0x01"
     },
     {
       "op": "assert",
-      "cond": "%t.399"
+      "cond": "%t.401"
     },
     {
       "op": "assert",
-      "cond": "%t.399"
+      "cond": "%t.401"
     },
     {
       "op": "neg",
-      "output": "%neg.400",
+      "output": "%neg.402",
       "a": "%_spend.366"
     },
     {
       "op": "add",
-      "output": "%v.401",
-      "a": "%value_phase_3.397",
-      "b": "%neg.400"
+      "output": "%v.403",
+      "a": "%value_phase_3.399",
+      "b": "%neg.402"
     },
     {
       "op": "private_input",
       "type": "Scalar<BLS12-381>",
-      "output": "%t.402",
+      "output": "%t.404",
       "guard": null
     },
     {
       "op": "constrain_bits",
-      "val": "%t.402",
+      "val": "%t.404",
       "bits": 128
     },
     {
       "op": "test_eq",
-      "output": "%t.403",
-      "a": "%v.401",
-      "b": "%t.402"
+      "output": "%t.405",
+      "a": "%v.403",
+      "b": "%t.404"
     },
     {
       "op": "assert",
-      "cond": "%t.403"
+      "cond": "%t.405"
     },
     {
       "op": "impact",
@@ -3046,34 +3060,34 @@
     },
     {
       "op": "add",
-      "output": "%t.404",
+      "output": "%t.406",
       "a": "%seq_no.145",
       "b": "0x01"
     },
     {
       "op": "constrain_bits",
-      "val": "%t.404",
+      "val": "%t.406",
       "bits": 32
     },
     {
       "op": "copy",
-      "output": "%t.405",
-      "val": "%t.404"
+      "output": "%t.407",
+      "val": "%t.406"
     },
     {
       "op": "transient_hash",
-      "output": "%new_nonce.406",
+      "output": "%new_nonce.408",
       "inputs": [
         "%initial_nonce.143",
         "%initial_nonce.144",
-        "%t.405",
+        "%t.407",
         "%sk.5"
       ]
     },
     {
       "op": "public_input",
       "type": "Scalar<BLS12-381>",
-      "output": "%t.407",
+      "output": "%t.409",
       "guard": null
     },
     {
@@ -3100,42 +3114,42 @@
         "0x0c",
         "0x01",
         "0x08",
-        "%t.407"
+        "%t.409"
       ]
     },
     {
       "op": "transient_hash",
-      "output": "%new_com.408",
+      "output": "%new_com.410",
       "inputs": [
         "0x6d646e3a647573743a636d",
-        "%v.401",
+        "%v.403",
         "%dust.1",
-        "%new_nonce.406",
-        "%t.407"
+        "%new_nonce.408",
+        "%t.409"
       ]
     },
     {
       "op": "test_eq",
-      "output": "%t.409",
+      "output": "%t.411",
       "a": "%_spend.368",
-      "b": "%new_com.408"
+      "b": "%new_com.410"
     },
     {
       "op": "assert",
-      "cond": "%t.409"
+      "cond": "%t.411"
     },
     {
       "op": "copy",
-      "output": "%tmp.410",
+      "output": "%tmp.412",
       "val": "0x00"
     },
     {
       "op": "div_mod_power_of_two",
       "outputs": [
-        "%tmp.411",
-        "%tmp.412"
+        "%tmp.413",
+        "%tmp.414"
       ],
-      "val": "%new_com.408",
+      "val": "%new_com.410",
       "bits": 248
     },
     {
@@ -3183,8 +3197,8 @@
         "0x01",
         "0x01",
         "0x20",
-        "%tmp.410",
-        "%tmp.412"
+        "%tmp.412",
+        "%tmp.414"
       ]
     },
     {
