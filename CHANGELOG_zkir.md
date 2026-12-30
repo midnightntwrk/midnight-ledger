@@ -1,5 +1,9 @@
 # `zkir` Changelog
 
+## Unreleased
+
+- fix: require `transient-crypto` 2.x at `^2.2.1` (as `transient-crypto-old`), which rejects malformed V2 verifier keys instead of panicking.
+
 ## Version `2.2.0`
 
 - chore: require `midnight-circuits` 7.3.0 and `midnight-zk-stdlib` 2.4.0.

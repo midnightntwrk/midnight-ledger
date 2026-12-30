@@ -2,12 +2,11 @@
 
 ## Unreleased
 
+## Version `4.0.0`
+
 - feat: with `public-internal-structure`, expose
   `merkle_patricia_trie::canonical_extension`, which builds the canonical
   extension chain above a node. The ledger 9 to 10 state translation uses it.
-
-## Version `4.0.0`
-
 - breaking: `MerklePatriciaTrie` `insert`, `remove` and `prune` build
   canonical tries directly. `insert` no longer leaves an `Extension` shorter
   than 255 nibbles with an `Extension` child, and `remove` no longer panics on

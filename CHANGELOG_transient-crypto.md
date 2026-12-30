@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## Version `4.0.0`
+
 - breaking: upgrade to `midnight-zk-stdlib` 3.0.0-rc.2 / `midnight-circuits`
   8.0.0-rc.2, resolved from the `midnight-zk-stdlib-v3.0.0-rc.2` git tag. Keys
   and proofs of the earlier proof system do not carry over; the prover key tag
@@ -23,6 +25,19 @@
   stubs and collapsed subtrees and stop at the first match.
 - perf: the `MerkleTree::find_path_for_*` searches no longer list every leaf
   before comparing. They still return the lowest-indexed match.
+
+## Version `3.1.1`
+
+- security: `VerifierKey` rejects malformed keys with an error instead of
+  panicking. A key is parsed with its mutex released, so a failed parse can no
+  longer poison it for every clone; panics raised by `midnight-proofs` or
+  `midnight-zk-stdlib` while reading a key are caught; and a key whose number
+  of fixed commitments differs from its circuit's fixed columns is rejected,
+  as it would otherwise panic during verification. A key that fails to parse
+  is remembered as invalid.
+- note: catching those panics requires the final binary to be built with
+  `panic = "unwind"` (Cargo's default). Under `panic = "abort"`, a malformed
+  key aborts the process instead of being rejected with an error.
 
 ## Version `3.1.0`
 

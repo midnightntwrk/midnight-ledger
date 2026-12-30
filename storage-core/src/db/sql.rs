@@ -73,7 +73,7 @@ use rusqlite::{
     params,
     types::FromSql,
 };
-use serialize::{Deserializable, Serializable};
+use serialize::Serializable;
 #[cfg(not(feature = "layout-v2"))]
 use std::collections::HashSet;
 use std::{
@@ -473,7 +473,7 @@ impl<H: WellBehavedHasher> ToSql for Children<H> {
 impl<H: WellBehavedHasher> FromSql for Children<H> {
     fn column_result(value: rusqlite::types::ValueRef<'_>) -> rusqlite::types::FromSqlResult<Self> {
         Ok(Children(
-            Deserializable::deserialize(&mut value.as_bytes()?, 0).unwrap(),
+            crate::arena::deserialize_stored_children(&mut value.as_bytes()?).unwrap(),
         ))
     }
 }
