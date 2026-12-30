@@ -113,6 +113,10 @@ is identical to a final release):
    automatically here, so press *Restore branch* on the merged PR if it is gone.
    Step 2 publishes from it.
 
+> Do not run Prepare again while its release branch exists. It resets the branch to
+> `ledger-N` plus fresh bumps, which undoes any edits made during review. To start over,
+> close the PR and delete the branch first.
+
 > The release notes file is what becomes the GitHub Release body. See
 > `.github/release-notes/README.md` for the convention.
 
@@ -121,6 +125,18 @@ is identical to a final release):
 Publish from the `release/ledger-<version>` branch, not from `ledger-N`. The workflow
 builds the head of the branch it runs on, and other PRs may have been merged into
 `ledger-N` since the release was reviewed.
+
+`release/*` branches are not protected, so first check that nobody pushed to the branch
+after the review. This must print nothing, or only commits you know were approved, as for
+a [backport](#backporting-and-chained-releases) that is not merged yet:
+
+```bash
+git fetch origin ledger-N release/ledger-<version>
+git log --oneline origin/ledger-N..origin/release/ledger-<version>
+```
+
+Whoever approves the `release` environment should check that the run's commit is the one
+that was reviewed.
 
 Always rehearse with a dry run first.
 
@@ -171,6 +187,9 @@ once everything passes, unlike npm which goes out earlier). The job:
 - publishes every workspace crate that is not `publish = false`, in dependency
   order, via `cargo workspaces publish` (which waits for the index to propagate
   between crates and skips any version already on crates.io, so re-runs are safe),
+- **does not warn about a changed crate whose version was not bumped**: it is skipped
+  like any other existing version. Compare the crates with crates.io before Step 1 and
+  again after publishing: `.claude/skills/ledger-release/release.sh crates <ref>`,
 - runs on dry runs too, as a `--dry-run` rehearsal that packages every crate but
   uploads nothing.
 

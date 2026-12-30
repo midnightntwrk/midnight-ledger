@@ -21,10 +21,9 @@ This skill, `RELEASING.md`, the workflows and `scripts/isolate.py` live on every
 branch that is checked out. Before releasing line `N`, read that line's versions:
 
 ```bash
-N=9
-git fetch origin "ledger-$N"
-git show "origin/ledger-$N:.claude/skills/ledger-release/SKILL.md"
-git show "origin/ledger-$N:RELEASING.md"
+git fetch origin ledger-9
+git show origin/ledger-9:.claude/skills/ledger-release/SKILL.md
+git show origin/ledger-9:RELEASING.md
 ```
 
 If the branch has no copy of the skill, use this one, and check each step against that
@@ -34,6 +33,16 @@ To release several lines, such as an rc of 9 and 10, read each line's copy and f
 one release before publishing the next. All npm runs share one queue, so a run waiting
 for approval holds up the other line's. Keep the versions, tags and approvals for each
 line separate.
+
+## Commands
+
+The commands use `ledger-10` and `10.1.0.0-rc.2` as examples. Write the real values into
+each one: shell variables, functions and `cd` may not carry over from one command to the
+next.
+
+The checks are in `release.sh`, next to this file. It reads refs as last fetched, so it
+works for any line from any checkout, and it changes nothing in the checkout or on the
+remote.
 
 ## Approval
 
@@ -63,45 +72,20 @@ npm and crates.io versions are immutable. If a check below fails, stop and say s
 
 ## 1. Preflight
 
-Set `N` to the ledger line. Fetch first, and use the remote branch: local ones go
-stale. Later steps reuse these variables and functions, so run them in one shell.
+Fetch first. The script reads the remote branch, since local ones go stale.
 
 ```bash
-N=10
-B="origin/ledger-$N"
-git fetch origin --tags "ledger-$N"
-
-# Version of a crate on a ref. ledger-8 crates may inherit the workspace version.
-ver() {
-  v=$(git show "${2:-$B}:$1/Cargo.toml" | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)
-  [ -n "$v" ] || v=$(git show "${2:-$B}:Cargo.toml" | sed -n 's/^package\.version = "\(.*\)"/\1/p')
-  echo "$v"
-}
-# Newest release tag for a prefix and major version. Skips prototypes and other one-offs.
-last_tag() {
-  git tag --list "$1-$2.*" --sort=-creatordate |
-    grep -E -- "-$2(\.[0-9]+)+(-(alpha|beta|rc)\.[0-9]+)?\$" | head -1
-}
-
-for c in ledger-wasm onchain-runtime-wasm proof-server ledger zswap onchain-runtime \
-         coin-structure storage storage-core transient-crypto; do
-  printf '%-22s %s\n' "$c" "$(ver "$c")"
-done
-LAST=$(last_tag ledger "$N"); echo "last release: $LAST"
-gh pr list --base "ledger-$N" --state open --json number,title,headRefName \
+git fetch origin --tags ledger-10
+.claude/skills/ledger-release/release.sh versions 10
+gh pr list --base ledger-10 --state open --json number,title,headRefName \
   --jq '.[] | select(.headRefName | startswith("release/"))'
-npm view "@midnightntwrk/ledger-v$N" versions dist-tags --registry=https://registry.npmjs.org/
+npm view @midnightntwrk/ledger-v10 versions dist-tags --registry=https://registry.npmjs.org/
 ```
 
 Use the undashed `@midnightntwrk` scope. `@midnight-ntwrk` is retired, and checking
 it makes published versions look missing.
 
-**Is the previous release merged back?** Compare the branch with the last tag:
-
-```bash
-git merge-base --is-ancestor "$LAST" "$B" && echo merged || echo "NOT merged"
-git log --oneline "$B..$LAST"
-```
+**Is the previous release merged back?** `versions` ends with the answer.
 
 If it is not merged, merge that release PR before preparing the next one.
 Otherwise the new release loses its version bumps, dependency pins and changelog
@@ -123,18 +107,7 @@ When that merge conflicts:
 always released together:
 
 ```bash
-changes() {  # tag, then the package's own directories
-  echo "== since $1"; t=$1; shift
-  git log --oneline --no-merges "$t..$B" -- "$@" \
-    ledger zswap onchain-runtime onchain-state onchain-vm coin-structure static \
-    storage storage-core storage-macros transient-crypto base-crypto \
-    base-crypto-derive serialize serialize-macros zkir zkir-v3 zkir-precompiles \
-    Cargo.toml Cargo.lock flake.nix flake.lock ':!*/tests/*' ':!*/benches/*'
-}
-major() { v=$(ver "$1"); echo "${v%%.*}"; }
-changes "$LAST" ledger-wasm
-changes "$(last_tag onchain-runtime "$(major onchain-runtime-wasm)")" onchain-runtime-wasm
-changes "$(last_tag proof-server "$(major proof-server)")" proof-server
+.claude/skills/ledger-release/release.sh changes 10
 ```
 
 The lists err on the side of too much: a commit there may not affect the package.
@@ -148,6 +121,18 @@ Read the ones that could.
   If the server's code or dependencies changed, it needs its own bump or the old
   image stays current. ledger-10.1.0.0-rc.2 shipped without a new image this way.
 
+**Final releases: check the Rust crates too.** The `crates-io` job skips every version
+that already exists, so a changed crate without a bump is left out and nothing fails:
+
+```bash
+.claude/skills/ledger-release/release.sh crates origin/ledger-10
+```
+
+- `CHANGED since it was published` needs a bump, or a reason why not.
+- `not published` will be uploaded by this release.
+- A bumped crate also needs its new version in the crates that depend on it, if they
+  rely on the change.
+
 Propose the exact `versions` string and say why each crate is in or out.
 
 ## 2. Prepare
@@ -155,22 +140,32 @@ Propose the exact `versions` string and say why each crate is in or out.
 Check that `release/ledger-<version>` does not exist yet:
 
 ```bash
-git ls-remote --heads origin "release/ledger-$N.*"
+git ls-remote --heads origin 'release/ledger-10.*'
 ```
 
 Once approved, dispatch on the ledger branch:
 
 ```bash
-gh workflow run prepare-release.yml --ref "ledger-$N" \
+gh workflow run prepare-release.yml --ref ledger-10 \
   -f versions="ledger-wasm=1.0.0-rc.2, onchain-runtime-wasm=5.0.0-rc.2"
 ```
 
 It takes 3 to 20 minutes, depending on the Nix cache, and opens `Prepare ledger-<version>`.
 
 To redo it with other versions, close the PR, delete its branch and dispatch again.
-If the branch and PR are still there, the run commits onto the branch and then
-fails on "a pull request … already exists". The commit does land, so read the PR
-before deciding whether anything is wrong.
+
+**Never re-run Prepare while its branch exists.** The run fails on "a pull request …
+already exists", but only after committing. That commit resets the whole branch to
+`ledger-10` plus fresh bumps, so it undoes every edit made during review: changelogs,
+release notes and any fixes. If it happened:
+
+1. Find the last good commit, the one before the newest "chore: prepare" commit:
+   `git fetch origin release/ledger-10.1.0.0-rc.2`, then
+   `git log --oneline -5 origin/release/ledger-10.1.0.0-rc.2`.
+2. See what was undone: `git diff <prepare commit> <last good commit>`.
+3. With approval, restore it by reverting the prepare commit on the release branch. If the
+   re-run was meant to change the versions, bring back only the edited files instead:
+   `git checkout <last good commit> -- <files>`.
 
 ## 3. Review the prepare PR
 
@@ -180,6 +175,8 @@ before deciding whether anything is wrong.
   only renames the "Unreleased" section, so if nobody wrote entries the new section
   is blank. Write them from the log in step 1.
 - Bumped crates have a matching section in their `CHANGELOG_<crate>.md`.
+- Final releases only: step 1's `crates` check, run on `origin/release/ledger-<version>`,
+  shows no `CHANGED` crate you did not decide on.
 - Final releases only: `.github/release-notes/ledger-<version>.md` is written.
   Pre-releases get GitHub's generated notes even if that file exists.
 
@@ -201,24 +198,34 @@ Publish from the release branch, not `ledger-N`. Publish builds the head of the 
 it runs on, and other PRs can land on `ledger-N` at any time.
 
 ```bash
-R="release/ledger-10.1.0.0-rc.2"
-git ls-remote --exit-code --heads origin "$R" || echo "branch is gone: restore it"
-git fetch origin "ledger-$N" "$R"
-git log -3 --oneline "origin/$R"             # the reviewed commits, nothing newer
-git merge-base --is-ancestor "origin/$R" "origin/ledger-$N" && echo merged || echo "NOT merged"
-git log --oneline --no-merges "origin/$R..origin/ledger-$N"   # not in this release
+git fetch origin ledger-10 release/ledger-10.1.0.0-rc.2
+.claude/skills/ledger-release/release.sh check release/ledger-10.1.0.0-rc.2
 ```
 
-Show the user the last list. If something there belongs in the release, merge `ledger-N`
-into the release branch through a reviewed PR first, then merge the release branch back.
+`release/*` branches are not protected, so anyone with write access can push to one after
+the review. The check stops if the branch has a commit that is not on `ledger-10`. If it
+does, find out where the commit came from, and do not publish until it is reviewed and
+merged. For a backport, which is not merged yet, compare the commit with the one that was
+approved on its PR.
 
-Dry run first, then the real run, each with its own approval. Push nothing to the branch
-in between:
+The check also lists what is on `ledger-10` but not in the release. Show the user that
+list. If something there belongs in the release, merge `ledger-10` into the release branch
+through a reviewed PR first, then merge the release branch back.
+
+Dry run first, then the real run, each with its own approval. Repeat the check
+before the real run:
 
 ```bash
-gh workflow run prerelease.yml --ref "$R" -f dry_run=true
-gh workflow run prerelease.yml --ref "$R"
+gh workflow run prerelease.yml --ref release/ledger-10.1.0.0-rc.2 -f dry_run=true
 ```
+
+```bash
+gh workflow run prerelease.yml --ref release/ledger-10.1.0.0-rc.2
+gh run list --workflow prerelease.yml --limit 1 --json headSha,headBranch,url
+```
+
+`headSha` must be the commit the check printed. Give it to the person who approves the
+`release` environment.
 
 The real run waits for a human **twice**:
 
@@ -241,15 +248,19 @@ the next pre-release number.
 
 ## 5. Verify
 
-Read the versions from the release branch, since `ledger-N` may have moved on:
+Read the versions from the release branch, since `ledger-10` may have moved on:
 
 ```bash
-git fetch origin --tags "$R"
-V=$(ver ledger-wasm "origin/$R")
-case "$V" in "$N".*) TAG="ledger-$V" ;; *) TAG="ledger-$N.$V" ;; esac   # ledger-8 has the epoch in V
-npm view "@midnightntwrk/ledger-v$N@$V" version dist-tags --registry=https://registry.npmjs.org/
-gh release view "$TAG" --json isPrerelease,url,assets --jq '.isPrerelease, .url, .assets[].name'
-git ls-remote --tags origin "$TAG"
+git fetch origin --tags release/ledger-10.1.0.0-rc.2
+.claude/skills/ledger-release/release.sh names origin/release/ledger-10.1.0.0-rc.2
+```
+
+Then look for each of them, with the values it printed:
+
+```bash
+npm view @midnightntwrk/ledger-v10@1.0.0-rc.2 version dist-tags --registry=https://registry.npmjs.org/
+gh release view ledger-10.1.0.0-rc.2 --json isPrerelease,url,assets --jq '.isPrerelease, .url, .assets[].name'
+git ls-remote --tags origin ledger-10.1.0.0-rc.2
 ```
 
 A new version can take a few minutes to appear on npmjs after a successful upload, so
@@ -259,19 +270,28 @@ check again before treating a 404 as a failure.
 `docker-push`, so it can appear when the image failed or was skipped:
 
 ```bash
-P=$(ver proof-server "origin/$R"); echo "$P"
-docker manifest inspect "ghcr.io/midnight-ntwrk/proof-server:$P" >/dev/null && echo "image exists"
-gh release view "proof-server-$P" --json publishedAt,assets --jq '.publishedAt, .assets[].name'
+docker manifest inspect midnightntwrk/proof-server:10.0.0-rc.2 >/dev/null && echo "image exists"
+gh release view proof-server-10.0.0-rc.2 --json publishedAt,assets --jq '.publishedAt, .assets[].name'
 ```
 
-`$P` must be the version you meant to ship, and its release needs
+The version must be the one you meant to ship, and its release needs
 `build-manifest.json.asc`. An older `publishedAt` means the image was not rebuilt. To
 publish only the image, bump `proof-server` in a PR to `ledger-N`, then dispatch
 `docker-push.yml` there once it is merged. Check what else has landed first: the image
 includes it.
 
-Check `onchain-runtime-vN` the same way if it was bumped. The `crates-io` job is
-skipped for pre-releases, which is expected.
+Check `onchain-runtime-vN` the same way if it was bumped.
+
+**Final releases: check crates.io.** The `crates-io` job is skipped for pre-releases, which
+is expected. For a final release it can pass while leaving crates out, so run:
+
+```bash
+.claude/skills/ledger-release/release.sh crates origin/release/ledger-10.1.0.0
+```
+
+Every crate must say `published, unchanged`. `not published` means the upload failed, and
+re-running the job is safe. `CHANGED` means the crate was not bumped, so its changes did
+not ship. It needs a bump and another release.
 
 ## 6. Isolated crate tags (pre-releases used from Rust)
 
@@ -296,36 +316,34 @@ source or dependency requirements changed since its last one. The others keep th
 tag, so suffixes differ between crates in one release. To check one:
 
 ```bash
-C=storage-core; OLD=storage-core-1.3.0-rc.0
-git diff --stat "$OLD" "$TAG" -- "$C/src"
-git diff "$OLD" "$TAG" -- "$C/Cargo.toml"   # ignore `path` and dev-dependencies: the script strips them
+git diff --stat storage-core-1.3.0-rc.0 ledger-10.1.0.0-rc.2 -- storage-core/src
+git diff storage-core-1.3.0-rc.0 ledger-10.1.0.0-rc.2 -- storage-core/Cargo.toml
 ```
 
+In the second diff, ignore `path` and dev-dependencies: the script strips them.
+
 **Rehearse first.** `scripts/isolate.py` commits, tags, **pushes** straight away, then
-runs `git reset --hard`. In a clone of a local copy, the push stays on this machine:
+runs `git reset --hard`. Never run it by hand to try it out: from the wrong directory it
+pushes real tags. This runs it in a temporary clone that pushes to a temporary repository.
+Give the release tag, then every crate to isolate:
 
 ```bash
-D=$(mktemp -d)
-git clone -q --bare . "$D/remote.git" && git clone -q "$D/remote.git" "$D/work"
-cd "$D/work" && git switch --detach "$TAG"
-scripts/isolate.py ledger-10.1.0.0-rc.2       # creates crate-ledger-10.1.0.0-rc.2
-scripts/isolate.py storage-core-1.3.0-rc.1    # creates storage-core-1.3.0-rc.1
+.claude/skills/ledger-release/release.sh rehearse ledger-10.1.0.0-rc.2 ledger-10.1.0.0-rc.2 storage-core-1.3.0-rc.1
 ```
 
 Then build a small project that uses the announcement block below, with the
-`midnight-ledger` URLs changed to `file://$D/remote.git`. `Cargo.lock` should have one
+`midnight-ledger` URLs changed to the `file://` one it prints. `Cargo.lock` should have one
 copy of each patched version, and every tag from the block.
 
 **Create the real tags** in the main checkout, with approval for each. Never run this
-from `ledger-N`, which may have newer commits. `$TAG` is the commit that was published
-from the release branch, and it cannot move. From a clean tree:
+from `ledger-N`, which may have newer commits. The release tag is the commit that was
+published from the release branch. From a clean tree, one crate at a time:
 
 ```bash
-git switch --detach "$TAG"
+git switch --detach ledger-10.1.0.0-rc.2 && scripts/isolate.py storage-core-1.3.0-rc.1
 ```
 
-Then run the same `isolate.py` commands, without pulling or switching branches in
-between. Each run should print `[new tag]` and end on the release commit. Published tags
+Each run should print `[new tag]` and end on the release commit. Published tags
 must not move, so if one is wrong, use the next number.
 
 **Announce it.** The Slack message from Publish does not mention these tags. Rebuild the
@@ -350,7 +368,8 @@ midnight-transient-crypto-v4 = { git = "https://github.com/midnightntwrk/midnigh
 | --- | --- | --- |
 | `unexpected character '.' after patch version number` | Epoch in the `versions` input | Use the crate version |
 | Prepare PR has the wrong version in its name | `ledger-wasm` was not in the input | Close it, delete the branch, re-run with `ledger-wasm` |
-| Prepare fails with "a pull request … already exists" | Re-run onto an open PR | The commit landed; ignore the red run |
+| Prepare fails with "a pull request … already exists" | Re-run onto an open PR | Review edits were undone. Restore them, see step 2 |
+| `crates-io` passed but a crate's fix is missing on crates.io | The crate was not bumped, so it was skipped | Bump it and release again |
 | Versions are lower than the last release | The previous release PR was never merged back | Merge it, then prepare again |
 | Publish seems stuck at `publish-npm` | Waiting for the second approval | Approve the "Publish npm packages" run |
 | Release is out but the proof server image is missing or old | `docker-push` failed, or the version was not bumped | Re-run the failed job, or bump `proof-server` and dispatch `docker-push.yml` |
