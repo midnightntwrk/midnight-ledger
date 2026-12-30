@@ -17,7 +17,9 @@
 //! outer proof verifying. This one carries it the rest of the way: through a
 //! deployed contract operation, a proven transaction, and the ledger's
 //! well-formedness check, which is where the accumulator the instruction
-//! defers meets the pairing check that discharges it.
+//! defers meets the pairing check that discharges it. The same call is then
+//! edited, to show its proof cannot shed the accumulator, and costed, to show
+//! the accumulator's verification is charged for.
 //!
 //! Compact cannot emit `verify_proof` yet, so the contract's circuit is
 //! hand-rolled ZKIR, keyed at run time rather than loaded from the test
@@ -32,8 +34,9 @@ use base_crypto::rng::SplittableRng;
 use base_crypto::time::Timestamp;
 use midnight_ledger::construct::{ContractCallPrototype, PreTranscript, partition_transcripts};
 use midnight_ledger::dust::{DUST_EXPECTED_FILES, DustResolver};
+use midnight_ledger::error::MalformedTransaction;
 use midnight_ledger::structure::{
-    ContractDeploy, INITIAL_PARAMETERS, ProofVersioned, Signature, Transaction,
+    ContractAction, ContractDeploy, INITIAL_PARAMETERS, ProofVersioned, Signature, Transaction,
 };
 use midnight_ledger::test_utilities::{
     PUBLIC_PARAMS, Resolver, TestState, Tx, circuits_of_every_ir_version, test_intents, tx_prove,
@@ -49,6 +52,7 @@ use serialize::{Serializable, Tagged};
 use sha2::Digest;
 use std::borrow::Cow;
 use std::collections::HashMap as StdHashMap;
+use storage::arena::Sp;
 use storage::db::InMemoryDB;
 use storage::storage::HashMap;
 use transient_crypto::curve::Fr;
@@ -249,6 +253,59 @@ fn unbalanced() -> WellFormedStrictness {
     strictness
 }
 
+/// Removes every accumulator a latest-format proof carries.
+fn strip_accumulators(proof: &mut ProofVersioned) {
+    let ProofVersioned::V4(proof) = proof else {
+        panic!("expected a latest-format proof");
+    };
+    proof.accumulators.clear();
+}
+
+/// Rebuilds `tx` with `edit` applied to the proof of its one contract call.
+/// Nothing signs or binds a proof, so only verification can object.
+fn with_proof(tx: &ProvenTx, edit: impl Fn(&mut ProofVersioned)) -> ProvenTx {
+    let mut tx = tx.clone();
+    let Transaction::Standard(stx) = &mut tx else {
+        panic!("expected a standard transaction");
+    };
+    let mut edited = 0;
+    for (segment, mut intent) in stx.intents.clone() {
+        let actions: Vec<_> = intent
+            .actions
+            .iter_deref()
+            .cloned()
+            .map(|action| match action {
+                ContractAction::Call(call) => {
+                    edited += 1;
+                    let mut call = (*call).clone();
+                    edit(&mut call.proof);
+                    ContractAction::Call(Sp::new(call))
+                }
+                other => other,
+            })
+            .collect();
+        intent.actions = actions.into();
+        stx.intents = stx.intents.insert(segment, intent);
+    }
+    assert_eq!(edited, 1, "the fixture must hold exactly one contract call");
+    tx
+}
+
+/// Why the call is not well-formed once `edit` is applied to its proof. An
+/// unedited rebuild is checked first, so the refusal comes from the edit.
+fn refusal(
+    state: &TestState<InMemoryDB>,
+    tx: &ProvenTx,
+    edit: impl Fn(&mut ProofVersioned),
+) -> MalformedTransaction<InMemoryDB> {
+    let well_formed = |tx: &ProvenTx| {
+        tx.well_formed(&state.ledger, unbalanced(), Timestamp::from_secs(0))
+            .map(|_| ())
+    };
+    well_formed(&with_proof(tx, |_| {})).expect("rebuilding the transaction must not change it");
+    well_formed(&with_proof(tx, edit)).expect_err("the edited call must be refused")
+}
+
 #[tokio::test]
 async fn contract_call_verifying_an_inner_proof() {
     let (mut state, _, tx) = deploy_and_call().await;
@@ -268,6 +325,53 @@ async fn contract_call_verifying_an_inner_proof() {
     tx.well_formed(&state.ledger, strictness, Timestamp::from_secs(0))
         .expect("a call carrying a verified inner proof is well-formed");
     state.assert_apply(&tx, strictness);
+}
+
+/// Stripping the accumulator would skip its pairing. The key fixes how many
+/// accumulators its proofs carry, so the proof is refused.
+#[tokio::test]
+async fn a_call_stripped_of_its_accumulator_is_rejected() {
+    let (state, _, tx) = deploy_and_call().await;
+    let refusal = refusal(&state, &tx, strip_accumulators);
+    assert!(
+        matches!(refusal, MalformedTransaction::InvalidProof(_)),
+        "expected an invalid proof, got {refusal:?}"
+    );
+}
+
+/// Re-wrapping the same PLONK bytes as `V3`, which carries no accumulators,
+/// would also skip the pairing. The operation holds no key for that version,
+/// so there is nothing to verify the proof against.
+#[tokio::test]
+async fn a_call_re_wrapped_as_v3_is_rejected() {
+    let (state, _, tx) = deploy_and_call().await;
+    let refusal = refusal(&state, &tx, |proof| {
+        let ProofVersioned::V4(latest) = proof else {
+            panic!("expected a latest-format proof");
+        };
+        *proof = ProofVersioned::V3(transient_crypto_3::proofs::Proof(latest.bytes.clone()));
+    });
+    assert!(
+        matches!(refusal, MalformedTransaction::VerifierKeyNotPresent { .. }),
+        "expected a missing verifier key, got {refusal:?}"
+    );
+}
+
+/// Each accumulator adds 12 public inputs and a pairing check, so a call
+/// carrying one must cost more to verify than the same call without it.
+#[tokio::test]
+#[ignore = "fails: midnightntwrk/midnight-ledger#744"]
+async fn a_call_pays_for_verifying_its_accumulator() {
+    let (_, _, tx) = deploy_and_call().await;
+    let model = &INITIAL_PARAMETERS.cost_model;
+    let stripped = with_proof(&tx, strip_accumulators);
+
+    let with = tx.validation_cost(model).compute_time;
+    let without = stripped.validation_cost(model).compute_time;
+    assert!(
+        with > without,
+        "verifying one accumulator must cost compute time: {with:?} with, {without:?} without"
+    );
 }
 
 /// Writes the transactions of [`deploy_and_call`] and the key material of
