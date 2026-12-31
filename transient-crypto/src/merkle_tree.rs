@@ -1685,6 +1685,16 @@ mod tests {
             hashes: Vec::new(),
         };
         assert!(new_mt::<()>(6).apply_collapsed_update(&malformed).is_err());
+
+        let max_end = MerkleTreeCollapsedUpdate {
+            start: 0,
+            end: u64::MAX,
+            hashes: Vec::new(),
+        };
+        assert!(matches!(
+            new_mt::<()>(6).apply_collapsed_update(&max_end),
+            Err(InvalidUpdate::EndOutOfTree(u64::MAX))
+        ));
     }
 
     #[test]
